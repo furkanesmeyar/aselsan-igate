@@ -1,0 +1,32 @@
+name: Derle
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  derle:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kart: [esp32, esp32s2, esp32s3, esp32c3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ matrix.kart }}-${{ hashFiles('platformio.ini') }}
+      - run: pip install platformio
+      - run: pio run -e ${{ matrix.kart }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.kart }}
+          path: |
+            .pio/build/${{ matrix.kart }}/firmware.bin
+            .pio/build/${{ matrix.kart }}/aselsan-igate-*.bin

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="tr" data-tema="koyu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iGate Ekranı</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/style.css">
+<style>
+  /* İstasyon / kulüp ekranı (TV, monitör): tam ekran, dokunmadan çalışır.
+     Adres parametreleri: ?tema=acik  ?is=1 (APRS-IS istasyonları da)  ?saat=2 (haritada son 2 saat) */
+  html, body { height: 100%; overflow: hidden; }
+  body { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 27vw, 460px); grid-template-rows: minmax(0, 1fr) auto; cursor: none; }
+  #harita { grid-row: 1; grid-column: 1; height: 100%; border-radius: 0; }
+  aside { grid-row: 1 / span 2; grid-column: 2; background: var(--panel); border-left: 1px solid var(--line);
+    display: flex; flex-direction: column; padding: 20px 22px; gap: 18px; min-height: 0; }
+  .bas { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .bas .ad { font: 700 clamp(22px, 2.2vw, 32px)/1.1 ui-monospace, Menlo, monospace; }
+  .bas .alt { color: var(--muted); margin-top: 4px; font-size: 13px; }
+  .bas .ad b { color: var(--accent); font-family: system-ui, sans-serif; font-size: .55em; display: block; letter-spacing: 1px; }
+  .saat { font: 600 clamp(22px, 2.2vw, 32px)/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; text-align: right; }
+  .saat small { display: block; color: var(--muted); font-size: 12px; font-weight: 500; margin-top: 4px; }
+  .isiklar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .isik { background: var(--chip); border-radius: 10px; padding: 9px 10px; font-size: 12.5px; color: var(--muted); }
+  .isik b { display: flex; align-items: center; gap: 7px; color: var(--text); font-size: 14px; margin-bottom: 2px; }
+  .isik b::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+  .isik.ok b::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .isik.warn b::before { background: var(--warn); } .isik.bad b::before { background: var(--bad); }
+  .buyuk { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .buyuk div { background: var(--chip); border-radius: 10px; padding: 10px 12px; }
+  .buyuk .d { font-size: clamp(24px, 2.4vw, 36px); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .buyuk .e { color: var(--muted); font-size: 12px; }
+  h3 { margin: 0; font-size: 12.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  #son { list-style: none; margin: 0; padding: 0; overflow: hidden; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #son li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  #son .c { font: 600 16px ui-monospace, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #son .m { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #son .y { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+  #son .y small { display: block; color: var(--muted); }
+  #son li.taze { animation: taze 2.5s ease-out; }
+  @keyframes taze { from { background: color-mix(in srgb, var(--ok) 30%, transparent); } to { background: transparent; } }
+  .imza { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); text-align: right; }
+  footer { grid-row: 2; grid-column: 1; background: var(--panel); border-top: 1px solid var(--line); padding: 9px 16px;
+    display: flex; gap: 12px; align-items: center; min-width: 0; }
+  footer code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .leaflet-control-attribution { font-size: 10px; }
+  @media (max-aspect-ratio: 1/1) {
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.2fr) auto minmax(0, 1fr); }
+    aside { min-width: 0; padding: 14px 16px; gap: 12px; }
+    .buyuk .d { font-size: 24px; }
+    #harita { grid-row: 1; } footer { grid-row: 2; } aside { grid-row: 3; grid-column: 1; border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div id="harita"></div>
+<aside>
+  <div class="bas">
+    <div><div class="ad"><b>ASELSAN iGATE</b><span id="cagri">—</span></div><div class="alt" id="altyazi"></div></div>
+    <div class="saat"><span id="saat">--:--</span><small id="tarih"></small></div>
+  </div>
+  <div class="isiklar">
+    <div class="isik" id="iWifi"><b>WiFi</b><span>—</span></div>
+    <div class="isik" id="iIs"><b>APRS-IS</b><span>—</span></div>
+    <div class="isik" id="iTelsiz"><b>Telsiz</b><span>—</span></div>
+  </div>
+  <div class="buyuk">
+    <div><div class="d" id="bIst">0</div><div class="e">istasyon / 1 sa</div></div>
+    <div><div class="d" id="bRf">0</div><div class="e">RF paket</div></div>
+    <div><div class="d" id="bGate">0</div><div class="e">internete</div></div>
+  </div>
+  <h3>Son duyulan istasyonlar (RF)</h3>
+  <ul id="son"></ul>
+  <div class="imza">ASELSAN iGate · 73 de TA1XF</div>
+</aside>
+<footer><span class="etiket ok" id="sonEt">SON PAKET</span><code id="sonPaket">Bekleniyor…</code></footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/app.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+if (q.get('tema') === 'acik') document.documentElement.dataset.tema = 'acik';
+const harita = A.harita($('harita'), { kiosk: true, koyu: q.get('tema') !== 'acik' });
+const ayar = { is: q.get('is') === '1', maxYas: (+q.get('saat') || 6) * 3600 };
+let durum = null, logSon = 0, oncekiler = new Map();
+
+function isik(el, d, alt) { el.className = 'isik ' + d; el.querySelector('span').textContent = alt; }
+
+function saat() {
+  const n = new Date();
+  $('saat').textContent = n.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  $('tarih').textContent = n.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function ciz(d, st) {
+  durum = d;
+  $('cagri').textContent = d.igate.cagri;
+  const b = d.telsiz.bilgi;
+  $('altyazi').textContent = (d.igate.aktarma ? 'RF → APRS-IS' : 'aktarma kapalı') + (b && b.dg ? ' · digipeater açık' : '') + ' · ' + (d.wifi.host || 'igate') + '.local';
+  isik($('iWifi'), d.wifi.bagli ? 'ok' : 'bad', d.wifi.bagli ? d.wifi.rssi + ' dBm' : 'bağlı değil');
+  isik($('iIs'), d.is.dogrulandi ? 'ok' : (d.is.bagli ? 'warn' : 'bad'), d.is.dogrulandi ? A.yas(d.is.sure) : (d.is.bagli ? 'doğrulanmadı' : 'bağlı değil'));
+  const t = d.telsiz.sonBayt;
+  isik($('iTelsiz'), t >= 0 && t < 1800 ? 'ok' : (t >= 0 ? 'warn' : 'bad'), t >= 0 ? A.yas(t) + ' önce' : 'veri yok');
+  $('bRf').textContent = d.sayac.rf;
+  $('bGate').textContent = d.sayac.aktarilan;
+
+  const ig = d.igate.konumAyarli ? d.igate : null;
+  const rf = st.filter(s => s.rf && s.c !== d.igate.cagri).sort((a, b) => a.yr - b.yr);
+  $('bIst').textContent = rf.filter(s => s.yr < 3600).length;
+  const ul = $('son');
+  ul.innerHTML = rf.slice(0, 14).map(s => {
+    const taze = oncekiler.size > 0 && (!oncekiler.has(s.c) || oncekiler.get(s.c) > s.yr + 3);
+    const uz = ig && s.lat != null ? A.kmYaz(A.km(ig.lat, ig.lon, s.lat, s.lon)) : '';
+    const yol = s.d ? 'doğrudan' : 'digi';
+    return '<li class="' + (taze ? 'taze' : '') + '">' + A.sym(s.s) + '<div><div class="c">' + A.esc(s.c) + '</div><div class="m">' +
+      A.esc([uz, yol, s.m].filter(Boolean).join(' · ')) + '</div></div><div class="y">' + A.yas(s.yr) + '<small>' + s.rf + ' pkt</small></div></li>';
+  }).join('') || '<li><span></span><div class="m">Henüz istasyon duyulmadı.</div><span></span></li>';
+  oncekiler = new Map(rf.map(s => [s.c, s.yr]));
+  harita.guncelle(st, d.igate, ayar);
+}
+
+async function yenile() {
+  try {
+    const [d, st, lg] = await Promise.all([A.get('/api/durum'), A.get('/api/istasyonlar'), A.get('/api/log?since=' + logSon)]);
+    ciz(d, st.k);
+    logSon = lg.son;
+    const rf = lg.k.filter(e => e.t === 0);
+    if (rf.length) {
+      const e = rf[rf.length - 1];
+      const [ad, sinif] = A.SONUC[e.r] || ['?', 'muted'];
+      $('sonEt').className = 'etiket ' + sinif;
+      $('sonEt').textContent = ad.toUpperCase();
+      $('sonPaket').textContent = e.x;
+    }
+  } catch (e) {
+    isik($('iWifi'), 'bad', 'cihaza ulaşılamıyor');
+  }
+}
+saat(); setInterval(saat, 1000);
+yenile(); setInterval(yenile, 3000);
+// saatte bir haritayı yeniden sığdır (istasyonlar değişir)
+setInterval(() => harita.sigdir(), 3600000);
+</script>
+</body>
+</html>

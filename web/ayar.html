@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iGate Ayarları</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="ust">
+  <h1><b>ASELSAN</b> iGate · Ayarlar</h1>
+  <nav><a class="btn" href="/">Panel</a><a class="btn" href="/ekran">Ekran</a></nav>
+</header>
+<main style="max-width:1000px">
+  <div class="uyarilar" id="uyarilar"></div>
+
+  <section class="kart">
+    <h2>iGate kimliği ve konumu</h2>
+    <form class="ayar" id="fKimlik">
+      <div class="alanlar">
+        <label>Çağrı işareti (SSID ile)<input name="call" required placeholder="TA1XF-10" autocapitalize="characters"></label>
+        <label>APRS-IS passcode<input name="passcode" inputmode="numeric" placeholder="boş = otomatik"></label>
+        <label>Beacon aralığı (dakika, 0 = kapalı)<input name="beaconMin" type="number" min="0" max="1440"></label>
+      </div>
+      <p class="not" id="passNot"></p>
+      <div class="alanlar">
+        <label>Enlem (ondalık derece)<input name="lat" inputmode="decimal" placeholder="40.84383"></label>
+        <label>Boylam (ondalık derece)<input name="lon" inputmode="decimal" placeholder="31.15650"></label>
+        <label>Sembol
+          <select id="symHazir">
+            <option value="R&amp;">R&amp; · yalnız alan iGate (RX)</option>
+            <option value="I&amp;">I&amp; · iGate</option>
+            <option value="I#">I# · iGate + digipeater</option>
+            <option value="/#">/# · digipeater</option>
+            <option value="/-">/- · ev</option>
+            <option value="">elle…</option>
+          </select>
+        </label>
+        <label>Tablo / kod<span style="display:flex;gap:6px;align-items:center"><input name="symTable" maxlength="1" style="width:52px"><input name="symCode" maxlength="1" style="width:52px"><span id="symOn"></span></span></label>
+      </div>
+      <p class="not">Haritaya tıklayarak da konum seçebilirsiniz. Konum yalnız APRS-IS beacon'ında kullanılır; telsizin RF'te gönderdiği konum telsizin kendi ayarıdır.</p>
+      <div id="konumHarita"></div>
+      <label>Yorum (beacon'a eklenir)<input name="comment" maxlength="60"></label>
+      <label class="yan"><input type="checkbox" name="gateOn"> RF'ten duyulan paketleri APRS-IS'e aktar</label>
+      <div class="arac"><button class="ana" type="submit">Kaydet</button><span class="mesaj"></span></div>
+    </form>
+  </section>
+
+  <section class="kart">
+    <h2>Telsiz (ASELSAN 4021 / 4025, yATOLYE)</h2>
+    <p class="not">Telsizin APRS ayarlarını seri port üzerinden okur ve yazar. Bunun için ESP32 TX → MAX3232 → telsiz <b>Rx Veri</b> hattının bağlı olması gerekir. Digipeater (RF'te tekrar) telsizin kendisi tarafından yapılır. Burada açıp kapatınca ayar telsizin EEPROM'una yazılır ve telsiz yeniden başlar (yaklaşık 10 s). Telsiz APRS ekranında kapandıysa yine APRS ekranında açılır.</p>
+    <div class="arac">
+      <button id="tOku">Telsizden oku</button>
+      <button id="tPing">Bağlantıyı sına</button>
+      <button id="ayniCagri" hidden title="Haritada telsiz ve iGate tek istasyon görünür">Bu çağrı işaretini iGate için de kullan</button>
+      <span class="mesaj" id="tMesaj"></span>
+    </div>
+    <dl class="bilgi" id="tBilgi"></dl>
+    <form class="ayar" id="fTelsiz" style="margin-top:12px">
+      <label class="yan"><input type="checkbox" name="dg"> APRS DG: digipeater (duyulan paketleri WIDE1-1 / WIDE2-n ile RF'te tekrarla)</label>
+      <label class="yan"><input type="checkbox" name="tr"> APRS TR: telsiz kendi konumunu belirlenen aralıkta RF'te gönderir</label>
+      <label class="yan"><input type="checkbox" checked disabled> APRS IG: paketleri seri porta yaz (iGate için hep açık)</label>
+      <p class="not">Digipeater kendiliğinden gönderme yapan bir verici istasyonudur. Yalnız amatör telsiz lisansıyla ve izinli APRS frekansında çalıştırın.</p>
+      <div class="arac"><button class="ana" type="submit">Telsize yaz</button><span class="mesaj"></span></div>
+    </form>
+  </section>
+
+  <section class="kart">
+    <h2>APRS-IS sunucusu</h2>
+    <form class="ayar" id="fIs">
+      <div class="alanlar">
+        <label>Sunucu<input name="isServer" list="sunucular"></label>
+        <label>Port<input name="isPort" type="number" min="1" max="65535"></label>
+        <label>Filtre (harita için)<input name="isFilter" placeholder="m/30"></label>
+      </div>
+      <datalist id="sunucular"><option value="euro.aprs2.net"><option value="rotate.aprs2.net"><option value="asia.aprs2.net"></datalist>
+      <p class="not">Filtre, haritada gösterilecek çevredeki APRS-IS istasyonları içindir (ör. <code>m/30</code> = iGate'in 30 km çevresi). Boş bırakılırsa sunucudan paket alınmaz. Aktarmayı etkilemez.</p>
+      <div class="arac"><button class="ana" type="submit">Kaydet</button><span class="mesaj"></span></div>
+    </form>
+  </section>
+
+  <section class="kart">
+    <h2>WiFi</h2>
+    <form class="ayar" id="fWifi">
+      <div class="alanlar">
+        <label>Ağ adı (SSID)<input name="wifiSsid"></label>
+        <label>Şifre<input name="wifiPass" type="password" placeholder="değiştirmek için yazın" autocomplete="new-password"></label>
+        <label>Cihaz adı (.local)<input name="host"></label>
+      </div>
+      <p class="not">Kaydedince cihaz yeniden başlar. Ağa bağlanamazsa 20 saniye sonra kurulum ağını açar: <b>ASELSAN-iGate-xxxx</b>, şifre <code>aselsan4000</code>, adres <code>192.168.4.1</code>.</p>
+      <div class="arac"><button class="ana" type="submit">Kaydet ve yeniden başlat</button><span class="mesaj"></span></div>
+    </form>
+  </section>
+
+  <section class="kart">
+    <h2>Sistem</h2>
+    <form class="ayar" id="fSifre">
+      <div class="alanlar">
+        <label>Yeni yönetici şifresi (kullanıcı: admin)<input name="adminPass" type="password" minlength="6" autocomplete="new-password"></label>
+      </div>
+      <div class="arac"><button class="ana" type="submit">Şifreyi değiştir</button><span class="mesaj"></span></div>
+    </form>
+    <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+    <form class="ayar" id="fOta">
+      <label>Yazılım güncelleme (.pio/build/esp32dev/firmware.bin)<input type="file" name="firmware" accept=".bin" required></label>
+      <div class="arac"><button type="submit">Yükle</button><span class="mesaj"></span></div>
+    </form>
+    <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+    <div class="arac">
+      <button id="yeniden">Yeniden başlat</button>
+      <button id="fabrika" class="tehlike">Fabrika ayarları</button>
+      <span class="mesaj" id="sMesaj"></span>
+    </div>
+    <p class="not">Şifreyi unutursanız: ESP32 kartındaki BOOT düğmesini cihaz çalışırken 8 saniye basılı tutun. Tüm ayarlar silinir.</p>
+  </section>
+</main>
+<footer class="alt"><span>ASELSAN iGate · yATOLYE ASELSAN 4000</span><span>73 de TA1XF</span></footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/app.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let ayar = null, konumIsaret = null;
+
+function mesaj(el, ok, t) { el.className = 'mesaj ' + (ok ? 'ok' : 'bad'); el.textContent = t; }
+function formVeri(f, alanlar) {
+  const o = {};
+  for (const n of alanlar) {
+    const el = f.elements[n];
+    o[n] = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value.trim();
+  }
+  return o;
+}
+function gonderici(id, alanlar, sonra) {
+  const f = $(id);
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const m = f.querySelector('.mesaj'), btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      const r = await A.post('/api/ayar', formVeri(f, alanlar));
+      mesaj(m, true, r.mesaj || 'Kaydedildi');
+      if (sonra) sonra();
+      else yukle();
+    } catch (e) { mesaj(m, false, e.message); }
+    btn.disabled = false;
+  };
+}
+
+// iGate passcode algoritması (cihazdakiyle aynı), bilgi amaçlı
+function passcode(call) {
+  const c = call.toUpperCase().split('-')[0];
+  let h = 0x73e2;
+  for (let i = 0; i < c.length; i += 2) { h ^= c.charCodeAt(i) << 8; if (i + 1 < c.length) h ^= c.charCodeAt(i + 1); }
+  return h & 0x7fff;
+}
+function passNot() {
+  const f = $('fKimlik'), c = f.elements.call.value.trim();
+  $('passNot').textContent = c ? 'Bu çağrı için hesaplanan passcode: ' + passcode(c) + '. Boş bırakırsanız bu kullanılır.' : '';
+}
+function symGuncelle() {
+  const f = $('fKimlik');
+  $('symOn').innerHTML = A.sym(f.elements.symTable.value + f.elements.symCode.value);
+  const v = f.elements.symTable.value + f.elements.symCode.value;
+  const opt = Array.from($('symHazir').options).find(o => o.value === v);
+  $('symHazir').value = opt ? v : '';
+}
+
+const kh = L.map('konumHarita').setView([39, 35], 5);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap' }).addTo(kh);
+kh.on('click', e => {
+  const f = $('fKimlik');
+  f.elements.lat.value = e.latlng.lat.toFixed(5);
+  f.elements.lon.value = e.latlng.lng.toFixed(5);
+  isaretle();
+});
+function isaretle() {
+  const f = $('fKimlik'), la = parseFloat(f.elements.lat.value), lo = parseFloat(f.elements.lon.value);
+  if (isNaN(la) || isNaN(lo) || (la === 0 && lo === 0)) return;
+  if (!konumIsaret) konumIsaret = L.marker([la, lo]).addTo(kh); else konumIsaret.setLatLng([la, lo]);
+}
+
+async function yukle() {
+  ayar = await A.get('/api/ayar');
+  const k = $('fKimlik').elements;
+  k.call.value = ayar.call; k.passcode.value = ayar.passcode >= 0 ? ayar.passcode : '';
+  k.beaconMin.value = ayar.beaconMin; k.lat.value = ayar.lat || ''; k.lon.value = ayar.lon || '';
+  k.symTable.value = ayar.symTable; k.symCode.value = ayar.symCode; k.comment.value = ayar.comment; k.gateOn.checked = ayar.gateOn;
+  const i = $('fIs').elements; i.isServer.value = ayar.isServer; i.isPort.value = ayar.isPort; i.isFilter.value = ayar.isFilter;
+  const w = $('fWifi').elements; w.wifiSsid.value = ayar.wifiSsid; w.host.value = ayar.host;
+  w.wifiPass.placeholder = ayar.wifiPassVar ? 'kayıtlı (değiştirmek için yazın)' : 'şifre yok';
+  passNot(); symGuncelle(); isaretle();
+  if (ayar.lat || ayar.lon) kh.setView([ayar.lat, ayar.lon], 11);
+  const u = [];
+  if (ayar.varsayilanSifre) u.push('<div class="uyari bad">Yönetici şifresi hâlâ varsayılan (<code>aselsan</code>). Aşağıdaki Sistem bölümünden değiştirin.</div>');
+  if (/^N0CALL/i.test(ayar.call)) u.push('<div class="uyari">Önce çağrı işaretinizi girin. iGate için genellikle -10 SSID kullanılır (ör. TA1XF-10).</div>');
+  $('uyarilar').innerHTML = u.join('');
+}
+
+$('fKimlik').elements.call.oninput = passNot;
+$('fKimlik').elements.symTable.oninput = $('fKimlik').elements.symCode.oninput = symGuncelle;
+$('fKimlik').elements.lat.onchange = $('fKimlik').elements.lon.onchange = isaretle;
+$('symHazir').onchange = () => {
+  const v = $('symHazir').value, f = $('fKimlik');
+  if (v.length === 2) { f.elements.symTable.value = v[0]; f.elements.symCode.value = v[1]; }
+  symGuncelle();
+};
+gonderici('fKimlik', ['call', 'passcode', 'beaconMin', 'lat', 'lon', 'symTable', 'symCode', 'comment', 'gateOn']);
+gonderici('fIs', ['isServer', 'isPort', 'isFilter']);
+gonderici('fWifi', ['wifiSsid', 'wifiPass', 'host'], () => {});
+gonderici('fSifre', ['adminPass'], () => { location.reload(); });
+
+// Telsiz
+function telsizCiz(t) {
+  const b = t && t.bilgi;
+  if (!b) { $('tBilgi').innerHTML = ''; return; }
+  const ev = v => v ? '<span class="etiket ok">açık</span>' : '<span class="etiket muted">kapalı</span>';
+  $('tBilgi').innerHTML = [
+    ['Çağrı işareti', A.esc(b.cagri) + (b.gecerli ? '' : ' <span class="etiket warn">APRS bölümü boş: firmware varsayılanı</span>')],
+    ['Sembol', A.sym(b.sembol, 'k') + ' <code>' + A.esc(b.sembol) + '</code>'],
+    ['Konum', A.esc(b.enlem + ' ' + b.boylam)],
+    ['Otomatik aralık', b.aralik ? b.aralik + ' s' : 'kapalı'],
+    ['Yorum', A.esc(b.yorum)],
+    ['APRS ekranı', b.aprsEkrani ? '<span class="etiket ok">evet</span>' : '<span class="etiket bad">hayır: telsizde [m]×4 [s] ile APRS ekranına girin</span>'],
+    ['Digipeater (DG)', ev(b.dg)], ['İzleyici (TR)', ev(b.tr)], ['IGate çıkışı (IG)', ev(b.ig)],
+  ].map(([k, v]) => '<dt>' + k + '</dt><dd>' + v + '</dd>').join('');
+  $('ayniCagri').hidden = !b.gecerli;
+  $('ayniCagri').onclick = () => {
+    const f = $('fKimlik').elements;
+    f.call.value = b.cagri;
+    if (b.dg) { f.symTable.value = 'I'; f.symCode.value = '#'; }
+    passNot(); symGuncelle();
+    f.call.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    mesaj($('fKimlik').querySelector('.mesaj'), true, 'Çağrı işareti telsizden alındı. Kaydet ile onaylayın.');
+  };
+  $('fTelsiz').elements.dg.checked = b.dg;
+  $('fTelsiz').elements.tr.checked = b.tr;
+}
+async function telsizIs(btn, url, data, sonra) {
+  btn.disabled = true;
+  mesaj($('tMesaj'), true, 'Telsizle konuşuluyor…');
+  try { const r = await A.post(url, data); mesaj($('tMesaj'), true, r.mesaj || 'Tamam'); if (sonra) sonra(r); }
+  catch (e) { mesaj($('tMesaj'), false, e.message); }
+  btn.disabled = false;
+}
+$('tOku').onclick = () => telsizIs($('tOku'), '/api/telsiz/oku', {}, r => telsizCiz(r.telsiz));
+$('tPing').onclick = () => telsizIs($('tPing'), '/api/telsiz/ping', {});
+$('fTelsiz').onsubmit = ev => {
+  ev.preventDefault();
+  const f = $('fTelsiz');
+  if (!confirm('Ayar telsize yazılacak ve telsiz yeniden başlayacak. Devam edilsin mi?')) return;
+  telsizIs(f.querySelector('button[type=submit]'), '/api/telsiz/bayrak', { dg: f.elements.dg.checked ? '1' : '0', tr: f.elements.tr.checked ? '1' : '0' });
+};
+A.get('/api/durum').then(d => telsizCiz(d.telsiz)).catch(() => {});
+
+// Sistem
+$('fOta').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = $('fOta'), m = f.querySelector('.mesaj'), fd = new FormData();
+  fd.append('firmware', f.elements.firmware.files[0]);
+  mesaj(m, true, 'Yükleniyor… (sayfayı kapatmayın)');
+  try { const r = await A.post('/api/guncelle', fd); mesaj(m, true, r.mesaj); setTimeout(() => location.href = '/', 12000); }
+  catch (e) { mesaj(m, false, e.message); }
+};
+$('yeniden').onclick = async () => { try { mesaj($('sMesaj'), true, (await A.post('/api/yeniden')).mesaj); } catch (e) { mesaj($('sMesaj'), false, e.message); } };
+$('fabrika').onclick = async () => {
+  if (!confirm('Tüm ayarlar (WiFi dahil) silinecek. Emin misiniz?')) return;
+  try { mesaj($('sMesaj'), true, (await A.post('/api/fabrika')).mesaj); } catch (e) { mesaj($('sMesaj'), false, e.message); }
+};
+
+yukle().catch(e => { $('uyarilar').innerHTML = '<div class="uyari bad">Ayarlar okunamadı: ' + A.esc(e.message) + '</div>'; });
+</script>
+</body>
+</html>

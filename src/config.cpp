@@ -1,0 +1,81 @@
+#include "config.h"
+#include "aprs.h"
+#include <Preferences.h>
+
+Config cfg;
+static Preferences prefs;
+
+void configLoad() {
+  prefs.begin("igate", true);
+  Config d;
+  cfg.wifiSsid = prefs.getString("wSsid", d.wifiSsid);
+  cfg.wifiPass = prefs.getString("wPass", d.wifiPass);
+  cfg.hostname = prefs.getString("host", d.hostname);
+  cfg.call = prefs.getString("call", d.call);
+  cfg.passcode = prefs.getInt("pass", d.passcode);
+  cfg.lat = prefs.getDouble("lat", d.lat);
+  cfg.lon = prefs.getDouble("lon", d.lon);
+  cfg.symTable = (char)prefs.getUChar("symT", d.symTable);
+  cfg.symCode = (char)prefs.getUChar("symC", d.symCode);
+  cfg.comment = prefs.getString("cmt", d.comment);
+  cfg.beaconMin = prefs.getUShort("bcn", d.beaconMin);
+  cfg.isServer = prefs.getString("isSrv", d.isServer);
+  cfg.isPort = prefs.getUShort("isPort", d.isPort);
+  cfg.isFilter = prefs.getString("isFlt", d.isFilter);
+  cfg.gateOn = prefs.getBool("gate", d.gateOn);
+  cfg.adminPass = prefs.getString("admin", d.adminPass);
+  prefs.end();
+}
+
+void configSave() {
+  prefs.begin("igate", false);
+  prefs.putString("wSsid", cfg.wifiSsid);
+  prefs.putString("wPass", cfg.wifiPass);
+  prefs.putString("host", cfg.hostname);
+  prefs.putString("call", cfg.call);
+  prefs.putInt("pass", cfg.passcode);
+  prefs.putDouble("lat", cfg.lat);
+  prefs.putDouble("lon", cfg.lon);
+  prefs.putUChar("symT", (uint8_t)cfg.symTable);
+  prefs.putUChar("symC", (uint8_t)cfg.symCode);
+  prefs.putString("cmt", cfg.comment);
+  prefs.putUShort("bcn", cfg.beaconMin);
+  prefs.putString("isSrv", cfg.isServer);
+  prefs.putUShort("isPort", cfg.isPort);
+  prefs.putString("isFlt", cfg.isFilter);
+  prefs.putBool("gate", cfg.gateOn);
+  prefs.putString("admin", cfg.adminPass);
+  prefs.end();
+}
+
+void configFactoryReset() {
+  prefs.begin("igate", false);
+  prefs.clear();
+  prefs.end();
+  cfg = Config();
+}
+
+// APRS-IS passcode: çağrı işaretinin (SSID'siz, büyük harf) 15 bit özeti
+int aprsPasscode(const String& callIn) {
+  String c = callIn;
+  c.toUpperCase();
+  int dash = c.indexOf('-');
+  if (dash >= 0) c = c.substring(0, dash);
+  uint16_t h = 0x73e2;
+  for (size_t i = 0; i < c.length(); i += 2) {
+    h ^= (uint16_t)((uint8_t)c[i]) << 8;
+    if (i + 1 < c.length()) h ^= (uint8_t)c[i + 1];
+  }
+  return h & 0x7fff;
+}
+
+int32_t effectivePasscode() {
+  return cfg.passcode >= 0 ? cfg.passcode : aprsPasscode(cfg.call);
+}
+
+bool callIsSet() {
+  String c = cfg.call;
+  c.toUpperCase();
+  if (c.startsWith("N0CALL") || c.startsWith("NOCALL")) return false;
+  return aprsCallValid(c);
+}

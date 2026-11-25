@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASELSAN iGate</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="ust">
+  <h1><b>ASELSAN</b> iGate</h1>
+  <span class="cagri" id="cagri">—</span>
+  <span class="rozet" id="rWifi">WiFi</span>
+  <span class="rozet" id="rIs">APRS-IS</span>
+  <span class="rozet" id="rTelsiz">Telsiz</span>
+  <nav>
+    <a class="btn" href="/ekran">Ekran</a>
+    <a class="btn" href="/ayar">Ayarlar</a>
+  </nav>
+</header>
+<main>
+  <div class="uyarilar" id="uyarilar"></div>
+
+  <div class="sayilar">
+    <div class="sayi"><div class="d" id="sRf">0</div><div class="e">RF'ten alınan paket</div></div>
+    <div class="sayi"><div class="d" id="sGate">0</div><div class="e">APRS-IS'e aktarılan</div></div>
+    <div class="sayi"><div class="d" id="sDup">0</div><div class="e">Tekrar / süzülen</div></div>
+    <div class="sayi"><div class="d" id="sIst">0</div><div class="e">RF istasyonu (son 1 sa)</div></div>
+    <div class="sayi"><div class="d" id="sSon">—</div><div class="e">Son RF paketi</div></div>
+    <div class="sayi"><div class="d" id="sUp">—</div><div class="e">Çalışma süresi</div></div>
+  </div>
+
+  <div class="izgara">
+    <section class="kart">
+      <div class="arac">
+        <h2 class="sol" style="margin:0">Harita</h2>
+        <label class="yan"><input type="checkbox" id="isGoster"> APRS-IS istasyonları</label>
+        <button id="sigdir">Sığdır</button>
+      </div>
+      <div id="harita"></div>
+    </section>
+    <div style="display:grid;gap:16px;align-content:start">
+      <section class="kart">
+        <h2>Telsiz</h2>
+        <dl class="bilgi" id="telsiz"></dl>
+      </section>
+      <section class="kart">
+        <h2>APRS-IS</h2>
+        <dl class="bilgi" id="aprsis"></dl>
+      </section>
+      <section class="kart">
+        <h2>Cihaz</h2>
+        <dl class="bilgi" id="cihaz"></dl>
+      </section>
+    </div>
+  </div>
+
+  <section class="kart">
+    <div class="arac">
+      <h2 class="sol" style="margin:0">İstasyonlar</h2>
+      <label class="yan"><input type="checkbox" id="tumIst"> APRS-IS'ten gelenleri de göster</label>
+    </div>
+    <div class="tablo">
+      <table>
+        <thead><tr><th></th><th>Çağrı</th><th>Son</th><th class="sag">RF</th><th>Geliş</th><th>Yol</th><th class="sag">Uzaklık</th><th>Yorum</th></tr></thead>
+        <tbody id="istasyonlar"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="kart">
+    <div class="arac"><h2 class="sol" style="margin:0">Paket günlüğü</h2><span class="soluk">en yeni üstte, son 60 kayıt</span></div>
+    <div class="log" id="log"></div>
+  </section>
+</main>
+<footer class="alt"><span>ASELSAN iGate · yATOLYE ASELSAN 4000</span><span>73 de TA1XF</span></footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/app.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const harita = A.harita($('harita'));
+let durum = null, logSon = 0, logKayit = [];
+
+function rozet(el, durum, yazi) { el.className = 'rozet ' + durum; el.textContent = yazi; }
+function dl(el, satirlar) { el.innerHTML = satirlar.map(([k, v]) => '<dt>' + k + '</dt><dd>' + v + '</dd>').join(''); }
+
+function uyarilar(d) {
+  const u = [];
+  if (d.wifi.ap) u.push(['warn', 'Kurulum ağı açık: <b>' + A.esc(d.wifi.apSsid) + '</b> (' + A.esc(d.wifi.apIp) + '). WiFi ayarını <a href="/ayar">Ayarlar</a>\'dan yapın.']);
+  if (!d.igate.cagriAyarli) u.push(['bad', 'iGate çağrı işareti ayarlanmamış. APRS-IS bağlantısı kurulmaz. <a href="/ayar">Ayarlar</a>']);
+  else if (d.is.bagli && !d.is.dogrulandi && d.is.sure > 10) u.push(['bad', 'APRS-IS girişi doğrulanmadı: passcode yanlış. Paketler aktarılmıyor.']);
+  if (!d.igate.konumAyarli) u.push(['warn', 'iGate konumu ayarlanmamış: beacon gönderilmiyor, haritada iGate görünmüyor.']);
+  if (d.telsiz.sonBayt < 0 && d.calisma > 120) u.push(['warn', 'Telsizden hiç veri gelmedi. Bağlantıyı, telsizin APRS ekranında (APRS AKT) ve APRS IG* açık olduğunu kontrol edin.']);
+  $('uyarilar').innerHTML = u.map(([c, t]) => '<div class="uyari ' + c + '">' + t + '</div>').join('');
+}
+
+function durumCiz(d) {
+  durum = d;
+  $('cagri').textContent = d.igate.cagri;
+  rozet($('rWifi'), d.wifi.bagli ? 'ok' : (d.wifi.ap ? 'warn' : 'bad'), d.wifi.bagli ? 'WiFi ' + d.wifi.rssi + ' dBm' : (d.wifi.ap ? 'Kurulum ağı' : 'WiFi yok'));
+  rozet($('rIs'), d.is.dogrulandi ? 'ok' : (d.is.bagli ? 'warn' : 'bad'), d.is.dogrulandi ? 'APRS-IS' : (d.is.bagli ? 'APRS-IS doğrulanmadı' : 'APRS-IS yok'));
+  const tYas = d.telsiz.sonBayt;
+  rozet($('rTelsiz'), tYas >= 0 && tYas < 1800 ? 'ok' : (tYas >= 0 ? 'warn' : 'bad'), tYas >= 0 ? 'Telsiz: ' + A.yas(tYas) + ' önce' : 'Telsiz: veri yok');
+  const s = d.sayac;
+  $('sRf').textContent = s.rf;
+  $('sGate').textContent = s.aktarilan;
+  $('sDup').textContent = s.tekrar + ' / ' + s.filtre;
+  $('sSon').textContent = d.telsiz.sonPaket >= 0 ? A.yas(d.telsiz.sonPaket) : '—';
+  $('sUp').textContent = A.yas(d.calisma);
+  const b = d.telsiz.bilgi;
+  const evh = v => v ? '<span class="etiket ok">açık</span>' : '<span class="etiket muted">kapalı</span>';
+  dl($('telsiz'), [
+    ['Son paket', A.yas(d.telsiz.sonPaket) + (d.telsiz.sonPaket >= 0 ? ' önce' : '')],
+    ['Bozuk satır', d.telsiz.bozuk],
+    ['Açılış', d.telsiz.acilis + ' kez (ESP32 açıldığından beri)'],
+  ].concat(b ? [
+    ['Çağrı', A.esc(b.cagri) + (b.gecerli ? '' : ' <span class="etiket warn">varsayılan</span>')],
+    ['Konum', A.esc(b.enlem + ' ' + b.boylam)],
+    ['Digipeater', evh(b.dg)], ['İzleyici', evh(b.tr)], ['IGate çıkışı', evh(b.ig)],
+    ['Okunma', A.yas(b.okunma) + ' önce'],
+  ] : [['Ayarlar', '<span class="soluk">okunmadı (Ayarlar → Telsiz)</span>']]));
+  dl($('aprsis'), [
+    ['Durum', d.is.dogrulandi ? '<span class="etiket ok">doğrulandı</span>' : (d.is.bagli ? '<span class="etiket warn">doğrulanmadı</span>' : '<span class="etiket bad">bağlı değil</span>')],
+    ['Sunucu', A.esc(d.is.sunucu)],
+    ['Bağlantı', d.is.sure >= 0 ? A.yas(d.is.sure) : '—'],
+    ['Aktarma', d.igate.aktarma ? '<span class="etiket ok">açık</span>' : '<span class="etiket muted">kapalı</span>'],
+    ['Beacon', d.igate.beaconDk ? d.igate.beaconDk + ' dk · son ' + A.yas(d.igate.sonBeacon) : 'kapalı'],
+    ['Gelen satır', s.isRx + ' (filtre ' + A.esc(d.is.filtre || 'yok') + ')'],
+  ]);
+  dl($('cihaz'), [
+    ['IP', d.wifi.bagli ? A.esc(d.wifi.ip) + ' · ' + A.esc(d.wifi.host) + '.local' : '—'],
+    ['Ağ', A.esc(d.wifi.ssid || '—')],
+    ['Boş bellek', Math.round(d.bellek / 1024) + ' KB'],
+    ['Yazılım', A.esc(d.surum)],
+  ]);
+  uyarilar(d);
+}
+
+function istasyonCiz(st) {
+  const ig = durum && durum.igate.konumAyarli ? durum.igate : null;
+  const tum = $('tumIst').checked;
+  const list = st.filter(s => (tum || s.rf) && !(durum && s.c === durum.igate.cagri))
+    .sort((a, b) => (a.rf ? a.yr : a.y) - (b.rf ? b.yr : b.y));
+  $('sIst').textContent = st.filter(s => s.rf && s.yr < 3600).length;
+  $('istasyonlar').innerHTML = list.slice(0, 100).map(s => {
+    const uz = ig && s.lat != null ? A.kmYaz(A.km(ig.lat, ig.lon, s.lat, s.lon)) : '—';
+    const gelis = s.rf ? (s.d ? '<span class="etiket ok">doğrudan</span>' : '<span class="etiket info">digi</span>') : '<span class="etiket muted">APRS-IS</span>';
+    return '<tr><td>' + A.sym(s.s, 'k') + '</td><td class="mono"><b>' + A.esc(s.c) + '</b></td><td>' + A.yas(s.rf ? s.yr : s.y) +
+      '</td><td class="sag">' + (s.rf || '') + '</td><td>' + gelis + '</td><td class="mono soluk">' + A.esc(s.p || '') +
+      '</td><td class="sag">' + uz + '</td><td class="soluk">' + A.esc(s.m || '') + '</td></tr>';
+  }).join('') || '<tr><td colspan="8" class="soluk">Henüz istasyon duyulmadı.</td></tr>';
+  harita.guncelle(st, durum && durum.igate, { is: $('isGoster').checked });
+}
+
+function logCiz(yeni) {
+  logKayit = yeni.concat(logKayit).slice(0, 60);
+  $('log').innerHTML = logKayit.map(e => {
+    const [ad, sinif] = A.SONUC[e.r] || ['?', 'muted'];
+    return '<div class="satir"><span class="soluk">' + A.yas(e.y0 + Math.round((Date.now() - e.t0) / 1000)) + '</span><span><span class="etiket ' + sinif + '">' +
+      (e.t === 2 ? '' : A.TUR[e.t] + ' · ') + ad + '</span></span><code>' + A.esc(e.x) + '</code></div>';
+  }).join('');
+}
+
+async function yenile() {
+  try {
+    const [d, st, lg] = await Promise.all([A.get('/api/durum'), A.get('/api/istasyonlar'), A.get('/api/log?since=' + logSon)]);
+    durumCiz(d);
+    istasyonCiz(st.k);
+    const now = Date.now();
+    const yeni = lg.k.map(e => Object.assign(e, { y0: e.y, t0: now })).reverse();
+    logSon = lg.son;
+    logCiz(yeni);
+  } catch (e) {
+    rozet($('rWifi'), 'bad', 'Cihaza ulaşılamıyor');
+  }
+}
+$('tumIst').onchange = $('isGoster').onchange = yenile;
+$('sigdir').onclick = () => { harita.sigdir(); yenile(); };
+yenile();
+setInterval(yenile, 3000);
+</script>
+</body>
+</html>

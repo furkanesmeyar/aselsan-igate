@@ -1,0 +1,7 @@
+.pio/
+.vscode/
+.DS_Store
+dist/
+# Web yükleyici ayrı tutulur (repoya girmez)
+installer/
+src/web_files.h
