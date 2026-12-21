@@ -36,6 +36,17 @@ Station* update(const String& call, Source src) {
   return s;
 }
 
+Station* find(const String& call) {
+  for (int i = 0; i < MAX_STATIONS; i++)
+    if (st[i].used && call.equalsIgnoreCase(st[i].call)) return &st[i];
+  return nullptr;
+}
+
+void remove(const String& call) {
+  for (int i = 0; i < MAX_STATIONS; i++)
+    if (st[i].used && call.equalsIgnoreCase(st[i].call)) st[i] = Station();
+}
+
 const Station* stations() { return st; }
 int stationCount() { return MAX_STATIONS; }
 

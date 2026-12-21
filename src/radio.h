@@ -39,4 +39,31 @@ uint32_t bootFrames();      // telsizin açılışta gönderdiği bağlantı çe
 uint32_t badLines();
 bool busy();
 
+// --- Seri porttan gönderme (yATOLYE AT V0-37+, ASELSAN_4000 PR #1) ---
+// Telsiz APRS ekranındayken "TX:<bilgi alanı>" satırını kendi çağrısıyla
+// <çağrı>>APIZCI,WIDE2-1:<bilgi alanı> olarak 144,800'de gönderir, "TX:OK" / "TX:MESGUL" /
+// "TX:HATA" ile cevap verir. Eski firmware cevap vermez.
+const size_t TX_MAX_INFO = 115;              // yalnız yazdırılabilir ASCII
+
+enum TxResult : uint8_t {
+  TX_OK = 0,        // telsiz gönderdi
+  TX_ERR,           // telsiz HATA dedi (bozuk satır / geçersiz çağrı / verici açılmadı)
+  TX_GAVEUP,        // telsiz sürekli MEŞGUL dedi
+  TX_NOREPLY,       // cevap yok (firmware eski ya da telsiz APRS ekranında değil)
+};
+
+struct TxStats {
+  uint32_t ok = 0, err = 0, busy = 0, gaveUp = 0, noReply = 0, dropped = 0;
+  uint32_t lastReplyMs = 0;                  // 0 = telsiz hiç TX: cevabı vermedi
+};
+
+typedef void (*TxCallback)(uint8_t tag, const String& info, TxResult r);
+
+bool txValid(const String& info);
+bool txQueue(const String& info, uint8_t tag);   // false: geçersiz ya da kuyruk dolu
+void onTx(TxCallback cb);
+const TxStats& txStats();
+uint8_t txPending();                       // kuyrukta + gönderilmiş, cevap bekleyen
+int8_t txSupport();                        // 1 var, 0 cevap yok, -1 bilinmiyor
+
 }  // namespace Radio

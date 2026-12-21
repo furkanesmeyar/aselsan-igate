@@ -10,6 +10,7 @@ struct Station {
   bool used = false;
   bool hasPos = false;
   bool object = false;
+  bool own = false;             // bu cihazın oluşturduğu nesne
   bool direct = false;          // son RF paketi doğrudan duyuldu (yolda '*' yok)
   double lat = 0, lon = 0;
   char tab = '/', code = '/';
@@ -20,7 +21,7 @@ struct Station {
   char comment[48] = {0};
 };
 
-enum Kind : uint8_t { K_RF = 0, K_BEACON = 1, K_SYS = 2 };
+enum Kind : uint8_t { K_RF = 0, K_BEACON = 1, K_SYS = 2, K_TX = 3 };   // K_TX: telsizden RF'e
 enum Result : uint8_t {
   R_GATED = 0,      // APRS-IS'e aktarıldı
   R_DUP,            // 30 s içinde aynısı aktarıldı
@@ -33,6 +34,12 @@ enum Result : uint8_t {
   R_SENT,           // (beacon) gönderildi
   R_INFO,           // sistem olayı
   R_WARN,           // sistem uyarısı
+  R_TX_OK,          // (RF'e) telsiz gönderdi
+  R_TX_ERR,         // telsiz HATA dedi
+  R_TX_BUSY,        // telsiz hep MEŞGUL dedi, bırakıldı
+  R_TX_NOREPLY,     // telsiz cevap vermedi (firmware AT V0-37'den eski / APRS ekranında değil)
+  R_TX_LONG,        // 115 bayta sığmadı
+  R_TX_LIMIT,       // hız sınırı / kuyruk dolu
 };
 
 struct LogEntry {
@@ -46,6 +53,7 @@ struct LogEntry {
 struct Stats {
   uint32_t rfRx = 0, gated = 0, dup = 0, filtered = 0, invalid = 0, notGated = 0;
   uint32_t beacons = 0, isRx = 0, isConnects = 0;
+  uint32_t isToRf = 0, rfBeacons = 0;   // RF'e gönderilmek üzere kuyruğa alınan
 };
 
 namespace Store {
@@ -59,6 +67,8 @@ const Station* stations();
 int stationCount();
 
 void log(Kind k, Result r, const String& text);
+Station* find(const String& call);
+void remove(const String& call);
 const LogEntry* logAt(int i);                       // 0 = en eski
 int logCount();
 uint32_t lastLogId();

@@ -87,7 +87,8 @@ label.yan { display: flex; align-items: center; gap: 8px; color: var(--text); }
 input, select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%; }
 input[type=checkbox] { width: auto; }
 .not { color: var(--muted); font-size: 12.5px; margin: 0; }
-#konumHarita { height: 280px; border-radius: 10px; }
+#konumHarita, #nHarita { height: 280px; border-radius: 10px; }
+.ist-nesne .ist-ad { background: #7a4fd6; color: #fff; }
 .mesaj { min-height: 1.2em; font-size: 13px; } .mesaj.ok { color: var(--ok); } .mesaj.bad { color: var(--bad); }
 
 footer.alt { max-width: 1500px; margin: 0 auto; padding: 4px 16px 24px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between;

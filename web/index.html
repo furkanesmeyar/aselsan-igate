@@ -93,8 +93,16 @@ function uyarilar(d) {
   if (!d.igate.cagriAyarli) u.push(['bad', 'iGate çağrı işareti ayarlanmamış. APRS-IS bağlantısı kurulmaz. <a href="/ayar">Ayarlar</a>']);
   else if (d.is.bagli && !d.is.dogrulandi && d.is.sure > 10) u.push(['bad', 'APRS-IS girişi doğrulanmadı: passcode yanlış. Paketler aktarılmıyor.']);
   if (!d.igate.konumAyarli) u.push(['warn', 'iGate konumu ayarlanmamış: beacon gönderilmiyor, haritada iGate görünmüyor.']);
+  const tx = d.telsiz.tx;
+  if ((tx.isRf || tx.rfBeaconDk) && tx.destek === 0) u.push(['warn', 'RF\'e gönderme açık ama telsiz <code>TX:</code> satırlarına cevap vermiyor. Telsizde yATOLYE AT V0-37 ya da sonrası olmalı ve telsiz APRS ekranında durmalı.']);
   if (d.telsiz.sonBayt < 0 && d.calisma > 120) u.push(['warn', 'Telsizden hiç veri gelmedi. Bağlantıyı, telsizin APRS ekranında (APRS AKT) ve APRS IG* açık olduğunu kontrol edin.']);
   $('uyarilar').innerHTML = u.map(([c, t]) => '<div class="uyari ' + c + '">' + t + '</div>').join('');
+}
+
+function txOzet(t) {
+  const destek = t.destek === 1 ? '<span class="etiket ok">destekliyor</span>' : t.destek === 0 ? '<span class="etiket bad">cevap yok</span>' : '<span class="etiket muted">bilinmiyor</span>';
+  const acik = [t.isRf ? 'IS→RF mesaj' : '', t.rfBeaconDk ? 'RF beacon ' + t.rfBeaconDk + ' dk' : ''].filter(Boolean).join(', ') || 'kapalı';
+  return destek + ' ' + A.esc(acik) + (t.ok || t.hata || t.cevapsiz ? '<br><span class="soluk">' + t.ok + ' gönderildi · ' + t.hata + ' hata · ' + t.cevapsiz + ' cevapsız' + (t.kuyruk ? ' · kuyrukta ' + t.kuyruk : '') + '</span>' : '');
 }
 
 function durumCiz(d) {
@@ -116,6 +124,7 @@ function durumCiz(d) {
     ['Son paket', A.yas(d.telsiz.sonPaket) + (d.telsiz.sonPaket >= 0 ? ' önce' : '')],
     ['Bozuk satır', d.telsiz.bozuk],
     ['Açılış', d.telsiz.acilis + ' kez (ESP32 açıldığından beri)'],
+    ['RF\'e gönderme', txOzet(d.telsiz.tx)],
   ].concat(b ? [
     ['Çağrı', A.esc(b.cagri) + (b.gecerli ? '' : ' <span class="etiket warn">varsayılan</span>')],
     ['Konum', A.esc(b.enlem + ' ' + b.boylam)],
@@ -142,12 +151,12 @@ function durumCiz(d) {
 function istasyonCiz(st) {
   const ig = durum && durum.igate.konumAyarli ? durum.igate : null;
   const tum = $('tumIst').checked;
-  const list = st.filter(s => (tum || s.rf) && !(durum && s.c === durum.igate.cagri))
+  const list = st.filter(s => (tum || s.rf || s.n) && !(durum && s.c === durum.igate.cagri))
     .sort((a, b) => (a.rf ? a.yr : a.y) - (b.rf ? b.yr : b.y));
   $('sIst').textContent = st.filter(s => s.rf && s.yr < 3600).length;
   $('istasyonlar').innerHTML = list.slice(0, 100).map(s => {
     const uz = ig && s.lat != null ? A.kmYaz(A.km(ig.lat, ig.lon, s.lat, s.lon)) : '—';
-    const gelis = s.rf ? (s.d ? '<span class="etiket ok">doğrudan</span>' : '<span class="etiket info">digi</span>') : '<span class="etiket muted">APRS-IS</span>';
+    const gelis = s.n && !s.rf ? '<span class="etiket info">bu cihazın nesnesi</span>' : s.rf ? (s.d ? '<span class="etiket ok">doğrudan</span>' : '<span class="etiket info">digi</span>') : '<span class="etiket muted">APRS-IS</span>';
     return '<tr><td>' + A.sym(s.s, 'k') + '</td><td class="mono"><b>' + A.esc(s.c) + '</b></td><td>' + A.yas(s.rf ? s.yr : s.y) +
       '</td><td class="sag">' + (s.rf || '') + '</td><td>' + gelis + '</td><td class="mono soluk">' + A.esc(s.p || '') +
       '</td><td class="sag">' + uz + '</td><td class="soluk">' + A.esc(s.m || '') + '</td></tr>';

@@ -23,6 +23,10 @@ struct Config {
   String isFilter = "m/30";           // haritada çevredeki APRS-IS istasyonları; boş = yok
   bool gateOn = true;                 // RF -> APRS-IS aktarımı
 
+  // RF'e gönderme (telsiz yATOLYE AT V0-37+ "TX:" komutu; eski firmware'de etkisiz)
+  bool txOn = false;                  // APRS-IS -> RF: RF'te duyulan istasyonlara gelen mesajlar
+  uint16_t rfBeaconMin = 0;           // iGate konumunu telsizden RF'te de gönder, dakika, 0 = kapalı
+
   // Yönetim
   String adminPass = "aselsan";       // web ayar sayfası (kullanıcı adı: admin)
 };

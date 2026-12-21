@@ -38,6 +38,24 @@ uint32_t tLastByte = 0, tLastLine = 0, nBoot = 0, nBad = 0;
 bool inOp = false;
 Info inf;
 
+// seri gönderme kuyruğu
+struct TxItem {
+  String info;
+  uint8_t tag = 0;
+  uint8_t tries = 0;
+  uint32_t notBefore = 0;
+};
+const uint8_t TXQ_N = 8;
+const uint32_t TX_REPLY_MS = 15000;      // kanal meşgulse telsiz göndermeden önce bekler
+const uint32_t TX_GAP_MS = 1500;         // iki satır arası
+const uint8_t TX_MAX_TRIES = 8;          // MEŞGUL cevabından sonra tekrar
+TxItem txq[TXQ_N];
+uint8_t txHead = 0, txCount = 0;
+bool txInFlight = false;
+uint32_t txSentMs = 0, txLastSendMs = 0;
+TxStats txs;
+TxCallback txCb = nullptr;
+
 void sendFrame(const uint8_t* body, size_t n) {
   uint8_t out[400];
   size_t k = 0;
@@ -83,10 +101,49 @@ void onFrame() {
   if (inOp) pushFrame(fcur);
 }
 
+void txDone(TxResult r) {
+  TxItem it = txq[txHead];
+  txHead = (txHead + 1) % TXQ_N;
+  txCount--;
+  txInFlight = false;
+  if (txCb) txCb(it.tag, it.info, r);
+}
+
+// Telsizin TX: cevabı. true: satır cevaptı (APRS paketi değil)
+bool txReply(const char* l) {
+  int r;
+  if (!strcmp(l, "TX:OK")) r = 0;
+  else if (!strcmp(l, "TX:MESGUL")) r = 1;
+  else if (!strcmp(l, "TX:HATA")) r = 2;
+  else return false;
+  txs.lastReplyMs = millis();
+  if (!txInFlight) return true;            // zaman aşımından sonra gelen geç cevap
+  if (r == 0) {
+    txs.ok++;
+    txDone(TX_OK);
+  } else if (r == 2) {
+    txs.err++;
+    txDone(TX_ERR);
+  } else {
+    txs.busy++;
+    TxItem& it = txq[txHead];
+    txInFlight = false;
+    if (++it.tries >= TX_MAX_TRIES) {
+      txs.gaveUp++;
+      txDone(TX_GAVEUP);
+    } else {
+      it.notBefore = millis() + 1000UL * it.tries;
+    }
+  }
+  return true;
+}
+
 void emitLine() {
   if (llen > 0) {
-    if (!lbad && lineCb) {
-      lbuf[llen] = 0;
+    lbuf[llen] = 0;
+    if (!lbad && llen <= 9 && txReply(lbuf)) {
+      // cevap satırı
+    } else if (!lbad && lineCb) {
       tLastLine = millis();
       lineCb(String(lbuf));
     } else if (lbad) {
@@ -173,6 +230,26 @@ bool waitFrame(Pred pred, uint32_t ms, Frame& out) {
 
 void clearQueue() { qCount = 0; }
 
+void txLoop() {
+  uint32_t now = millis();
+  if (txInFlight) {
+    if (now - txSentMs > TX_REPLY_MS) {
+      txs.noReply++;
+      txDone(TX_NOREPLY);
+    }
+    return;
+  }
+  if (!txCount || inOp) return;
+  TxItem& it = txq[txHead];
+  if ((int32_t)(now - it.notBefore) < 0 || (txLastSendMs && now - txLastSendMs < TX_GAP_MS)) return;
+  // telsiz bir satır yazarken gönderme: zaten MEŞGUL derdi
+  if (llen || fst != 1 || now - tLastByte < 30) return;
+  String out = "TX:" + it.info + "\r\n";
+  S.write((const uint8_t*)out.c_str(), out.length());
+  txInFlight = true;
+  txSentMs = txLastSendMs = now;
+}
+
 bool connect() {
   for (int i = 0; i < 5; i++) {
     clearQueue();
@@ -258,7 +335,10 @@ void begin(int rxPin, int txPin) {
   S.begin(9600, SERIAL_8N1, rxPin, txPin);
 }
 
-void loop() { poll(); }
+void loop() {
+  poll();
+  txLoop();
+}
 
 void onLine(LineCallback cb) { lineCb = cb; }
 
@@ -361,5 +441,35 @@ uint32_t lastLineMs() { return tLastLine; }
 uint32_t bootFrames() { return nBoot; }
 uint32_t badLines() { return nBad; }
 bool busy() { return inOp; }
+
+bool txValid(const String& info) {
+  if (info.length() == 0 || info.length() > TX_MAX_INFO) return false;
+  for (size_t i = 0; i < info.length(); i++)
+    if ((uint8_t)info[i] < 0x20 || (uint8_t)info[i] > 0x7e) return false;
+  return true;
+}
+
+bool txQueue(const String& info, uint8_t tag) {
+  if (!txValid(info)) return false;
+  if (txCount == TXQ_N) {
+    txs.dropped++;
+    return false;
+  }
+  TxItem& it = txq[(txHead + txCount) % TXQ_N];
+  it.info = info;
+  it.tag = tag;
+  it.tries = 0;
+  it.notBefore = 0;
+  txCount++;
+  return true;
+}
+
+void onTx(TxCallback cb) { txCb = cb; }
+const TxStats& txStats() { return txs; }
+uint8_t txPending() { return txCount; }
+int8_t txSupport() {
+  if (txs.lastReplyMs) return 1;
+  return txs.noReply ? 0 : -1;
+}
 
 }  // namespace Radio

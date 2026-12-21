@@ -10,6 +10,7 @@
 #include "config.h"
 #include "igate.h"
 #include "net.h"
+#include "objects.h"
 #include "radio.h"
 #include "store.h"
 #include "web.h"
@@ -58,6 +59,7 @@ void setup() {
   Net::begin();
   Web::begin();
   IGate::begin();
+  Objects::begin();
 }
 
 void loop() {
@@ -66,6 +68,7 @@ void loop() {
   AprsIs::loop();
   Radio::loop();
   IGate::loop();
+  Objects::loop();
   Web::loop();
 
   if (Radio::bootFrames() != lastBoots) {

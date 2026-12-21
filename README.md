@@ -58,7 +58,7 @@ ESP32-C6 için Arduino 3.x gerekiyor; şimdilik desteklenmiyor.
 
 ## Telsizin hazırlanması
 
-1. Telsizde yATOLYE **AT V0-35** ya da daha yeni bir yazılım olmalı.
+1. Telsizde yATOLYE **AT V0-35** ya da daha yeni bir yazılım olmalı. RF'e gönderme için **AT V0-37** ve sonrası gerekir.
 2. Programlama sayfasından (APRS sekmesi) telsizin çağrı işaretini ve konumunu girin.
 3. Menüde **`APRS IG*`** açık olsun (varsayılan olarak açık).
 4. `[m]` dört kez, ardından `[s]` ile **APRS ekranına** girin. Ekranda `APRS AKT` görünür. Telsiz bu ekranda kapatılırsa açılışta da bu ekrana döner.
@@ -128,11 +128,42 @@ APRS-IS iGate kurallarına göre şu paketler **aktarılmaz**:
 - Genel sorgular (`?`)
 - Son 30 saniyede aynı gönderen, hedef ve bilgi alanıyla aktarılmış olanlar (doğrudan ve digi üzerinden gelen kopyalar)
 
-Üçüncü taraf paketlerinde (`}`) iç paket aktarılır. iGate kendi konumunu belirlenen aralıkta (varsayılan 20 dakika) APRS-IS'e gönderir. Sembol `R&` (yalnız alan iGate) olarak gelir; digipeater da açıksa `I#` seçilebilir.
+Üçüncü taraf paketlerinde (`}`) iç paket aktarılır. iGate kendi konumunu belirlenen aralıkta (varsayılan 20 dakika) APRS-IS'e gönderir. Sembol `R&` (yalnız alan iGate) olarak gelir. IS → RF açıksa `I&`, digipeater da açıksa `I#` seçilebilir.
+
+## RF'e gönderme (telsiz yATOLYE AT V0-37 ve sonrası)
+
+[ASELSAN_4000 PR #1](https://github.com/barisdinc/ASELSAN_4000/pull/1) ile telsiz yazılımına seri porttan gönderme eklendi. Telsiz APRS ekranındayken seri porta `TX:<bilgi alanı>` satırı gelirse paketi kendi çağrısıyla gönderir:
+
+```
+<telsizin çağrısı>>APIZCI,WIDE2-1:<bilgi alanı>
+```
+
+Her satıra `TX:OK`, `TX:MESGUL` ya da `TX:HATA` ile cevap verir. iGate satırları sıraya koyar, `MESGUL` gelince bekleyip yeniden dener (en çok 8 kez), 15 saniyede cevap gelmezse bırakır. Eski yazılımlı telsiz cevap vermez; panelde "cevap yok" görünür, RF → APRS-IS aktarımı etkilenmez.
+
+Ayarlar → **RF'e gönderme** bölümünde, ikisi de varsayılan olarak kapalı:
+
+- **APRS-IS → RF mesaj aktarımı.** Yalnız mesajlar (`:ALICI    :metin`, ack/rej dahil), alıcı son 30 dakikada RF'te duyulmuşsa aktarılır. Gönderen RF'te duyuluyorsa, yolunda `TCPXX` / `NOGATE` / `RFONLY` / `qAX` varsa aktarılmaz. Mesajı aktarılan gönderenin sonraki konum paketi 30 dakika içinde bir kez aktarılır. Paketler üçüncü taraf biçiminde gider: `}TA1ABC-9>APDR16,TCPIP,TA1XF-10*::TA1XF-7  :merhaba{12`. En çok 6 paket art arda, sonra 10 saniyede bir. APRS-IS sunucusu, iGate'in RF'ten aktardığı istasyonlara gelen mesajları filtreden bağımsız olarak gönderir.
+- **RF beacon.** iGate konumu, sembolü ve yorumu telsizin çağrısıyla RF'te gönderilir.
+- **Deneme paketi.** Bağlantıyı ve telsiz yazılımını sınamak için elle bir bilgi alanı gönderilir.
+
+Sınırlar: bilgi alanı en çok 115 karakter (üçüncü taraf başlığıyla birlikte), yalnız ASCII. Uzun ya da Türkçe harfli mesajlar aktarılmaz, günlükte "uygun değil" görünür. Çağrı ve yol (`WIDE2-1`) telsizde sabittir. Telsiz satırı alırken duyduğu paket kaybolur (yaklaşık 0,1 s).
+
+## Nesneler
+
+Ayarlar → **Nesneler** bölümünden en çok 10 APRS nesnesi tanımlanabilir: toplantı yeri, röle, etkinlik, acil durum noktası gibi. Her nesne için:
+
+- ad (en çok 9 karakter), konum (haritaya tıklayarak), sembol, yorum (en çok 43 karakter; Türkçe harfler ASCII'ye çevrilir)
+- gönderim aralığı (10–1440 dakika, 0 = yalnız "Gönder" düğmesiyle)
+- **APRS-IS'e** (iGate çağrısıyla: `TA1XF-10>APZAIG,TCPIP*:;TOPLANTI *211030z4051.00N/03110.20E[Pazar 10:00`) ve/veya **RF'e** (telsizin çağrısıyla, AT V0-37+)
+- "Yayında" kutusu
+
+Nesne silinince, kapatılınca ya da adı değişince eski hali "silinmiş nesne" (`_`) olarak bir kez gönderilir ve haritalardan kalkar. Zaman damgası NTP'den alınır; saat alınamadıysa `111111z` gider. Liste kalıcıdır (NVS), fabrika ayarlarıyla silinir. Panel haritasında kendi nesneleri mor etiketle görünür.
+
+İki yol birden açıksa aprs.fi'de nesnenin sahibi iki çağrı arasında gidip gelebilir. iGate ile telsiz aynı çağrıyı kullanıyorsa sorun olmaz.
 
 ## Sınırlar
 
-- **İnternetten RF'e (IS → RF) aktarım yok.** Telsiz yazılımında seri porttan paket gönderme (KISS vb.) olmadığı için APRS-IS'ten gelen mesajlar RF'e verilemez. Bunun için yATOLYE yazılımına seri gönderme eklenmesi gerekir.
+- **İnternetten RF'e aktarım telsiz yazılımına bağlı.** AT V0-35 / V0-36'da yoktur; yukarıdaki bölüme bakın.
 - **RSSI yok.** Paket sinyal gücü bilinmez.
 - **Uzun paketlerin sonu kesilebilir.** Telsizin tamponu yaklaşık 140 bayt.
 - **Bazı paketler seri porta düşmeyebilir.** Telsiz bir satırı seri porta yazarken gelen paket kayıt dışı kalır.
@@ -142,16 +173,17 @@ APRS-IS iGate kurallarına göre şu paketler **aktarılmaz**:
 
 | Dosya | İçerik |
 |---|---|
-| `src/radio.*` | Telsiz seri hattı: TNC2 satırlarını ve servis protokolü çerçevelerini ayırma, EEPROM 0x6E0–0x733 okuma, 0x733 (TR/DG/IG) yazma |
+| `src/radio.*` | Telsiz seri hattı: TNC2 satırlarını ve servis protokolü çerçevelerini ayırma, EEPROM 0x6E0–0x733 okuma, 0x733 (TR/DG/IG) yazma, `TX:` gönderim kuyruğu |
 | `src/aprs.*` | TNC2 ayrıştırma; konum, nesne, öğe, sıkıştırılmış ve Mic-E çözme |
-| `src/igate.*` | Aktarma kuralları, tekrar süzgeci, istasyon tablosu, beacon |
+| `src/igate.*` | Aktarma kuralları (RF → IS, IS → RF), tekrar süzgeci, istasyon tablosu, beacon |
+| `src/objects.*` | Nesneler: kalıcı liste, zamanlama, APRS-IS / RF gönderimi, silme paketi |
 | `src/aprsis.*` | APRS-IS istemcisi (giriş, doğrulama, yeniden bağlanma) |
 | `src/net.*` | WiFi; kurulum ağı ve captive portal |
 | `tools/` | `web2h.py` (sayfaları gömme), `merge.py` (tek parça .bin), `dist.py` (bütün kartlar + manifest) |
-| `src/web.*` | Web sunucusu ve JSON API (`/api/durum`, `/api/istasyonlar`, `/api/log`, `/api/ayar`, `/api/telsiz/*`) |
+| `src/web.*` | Web sunucusu ve JSON API (`/api/durum`, `/api/istasyonlar`, `/api/log`, `/api/ayar`, `/api/telsiz/*`, `/api/nesne*`) |
 | `web/` | Panel, ekran ve ayar sayfaları (Leaflet + OpenStreetMap) |
 
-Telsiz tarafının ayrıntıları ASELSAN_4000 deposunda: `ozel_firmware/ornekler/aprs_seri.inc` (seri çıkış), `aprs_ayar.inc` (TR/DG/IG), `disasm/seri_protokol.md` (servis protokolü), `docs/p4000_eeprom.md` (APRS bölümü).
+Telsiz tarafının ayrıntıları ASELSAN_4000 deposunda: `ozel_firmware/ornekler/aprs_seri.inc` (seri çıkış), `aprs_ayar.inc` (TR/DG/IG), `aprs_tx.inc` (seri gönderme, PR #1), `disasm/seri_protokol.md` (servis protokolü), `docs/p4000_eeprom.md` (APRS bölümü).
 
 ## Lisans ve sorumluluk
 

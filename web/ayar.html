@@ -67,6 +67,71 @@
   </section>
 
   <section class="kart">
+    <h2>RF'e gönderme (telsiz yATOLYE AT V0-37 ve sonrası)</h2>
+    <p class="not">Yeni telsiz yazılımı seri porttan gelen <code>TX:</code> satırlarını kendi çağrı işaretiyle <code>APIZCI,WIDE2-1</code> yoluyla 144,800'de gönderir. Eski yazılımda bu ayarların etkisi yoktur; panelde “cevap yok” görünür. Telsiz yalnız APRS ekranındayken gönderir.</p>
+    <form class="ayar" id="fTx">
+      <label class="yan"><input type="checkbox" name="txOn"> APRS-IS → RF: RF'te son 30 dakikada duyulan istasyonlara gelen mesajları telsizden gönder</label>
+      <p class="not">Yalnız mesajlar aktarılır, gönderen RF'te duyuluyorsa aktarılmaz; mesajı aktarılan gönderenin bir sonraki konumu da bir kez aktarılır. En çok 6 paket art arda, sonra 10 saniyede bir. Paket 115 karaktere sığmalı ve Türkçe harf içermemeli. Bu ayar açıkken iGate sembolü olarak <code>I&amp;</code> seçin.</p>
+      <div class="alanlar">
+        <label>RF beacon aralığı (dakika, 0 = kapalı)<input name="rfBeaconMin" type="number" min="0" max="1440"></label>
+      </div>
+      <p class="not">iGate konumu, sembolü ve yorumu telsizden RF'te de gönderilir, ama <b>telsizin çağrı işaretiyle</b>. iGate ile telsiz aynı çağrıyı kullanmıyorsa ya da telsizin kendi konum gönderimi (TR) açıksa genellikle gerekmez.</p>
+      <div class="arac"><button class="ana" type="submit">Kaydet</button><span class="mesaj"></span></div>
+    </form>
+    <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+    <form class="ayar" id="fDeneme">
+      <label>Deneme paketi (bilgi alanı)<input name="bilgi" maxlength="115" value=">ASELSAN iGate RF deneme 73 de TA1XF"></label>
+      <div class="arac"><button type="submit">Telsizden gönder</button><span class="mesaj"></span></div>
+      <p class="not">Telsizin bağlı olup yeni yazılımı desteklediğini sınamak için. Örnek: <code>&gt;durum metni</code>. Sonuç paket günlüğünde <b>RF TX</b> olarak görünür.</p>
+    </form>
+  </section>
+
+  <section class="kart">
+    <h2>Nesneler</h2>
+    <p class="not">Toplantı yeri, röle, etkinlik gibi noktaları APRS nesnesi olarak yayımlayın. APRS-IS'e iGate çağrısıyla, RF'e telsizin çağrısıyla (telsiz AT V0-37+) gider. Silinen ya da kapatılan nesne için silme paketi gönderilir, haritalardan kalkar. <span id="nZaman"></span></p>
+    <div class="tablo">
+      <table>
+        <thead><tr><th></th><th>Ad</th><th>Yol</th><th>Aralık</th><th>Son gönderim</th><th>Yorum</th><th></th></tr></thead>
+        <tbody id="nListe"></tbody>
+      </table>
+    </div>
+    <form class="ayar" id="fNesne" style="margin-top:12px">
+      <h3 id="nBaslik" style="margin:4px 0">Yeni nesne</h3>
+      <input type="hidden" name="i" value="">
+      <div class="alanlar">
+        <label>Ad (en çok 9 karakter)<input name="ad" maxlength="9" required placeholder="TOPLANTI"></label>
+        <label>Enlem<input name="lat" inputmode="decimal" required placeholder="40.84383"></label>
+        <label>Boylam<input name="lon" inputmode="decimal" required placeholder="31.15650"></label>
+      </div>
+      <div class="alanlar">
+        <label>Sembol
+          <select id="nSymHazir">
+            <option value="/[">/[ · insan / toplantı</option>
+            <option value="/r">/r · röle (repeater)</option>
+            <option value="/-">/- · ev</option>
+            <option value="/;">/; · kamp / etkinlik</option>
+            <option value="/+">/+ · ilk yardım</option>
+            <option value="/o">/o · EOC</option>
+            <option value="\a">\a · ARES / ACİL</option>
+            <option value="/h">/h · hastane</option>
+            <option value="">elle…</option>
+          </select>
+        </label>
+        <label>Tablo / kod<span style="display:flex;gap:6px;align-items:center"><input name="symTable" maxlength="1" style="width:52px" value="/"><input name="symCode" maxlength="1" style="width:52px" value="["><span id="nSymOn"></span></span></label>
+        <label>Aralık (dakika, 0 = yalnız elle)<input name="dk" type="number" min="0" max="1440" value="30"></label>
+      </div>
+      <label>Yorum (en çok 43 karakter, Türkçe harfler ASCII'ye çevrilir)<input name="yorum" maxlength="43" placeholder="Pazar 10:00 kulüp toplantısı 145.500"></label>
+      <div id="nHarita"></div>
+      <p class="not">Haritaya tıklayarak konum seçin.</p>
+      <label class="yan"><input type="checkbox" name="is" checked> APRS-IS'e gönder</label>
+      <label class="yan"><input type="checkbox" name="rf"> RF'e gönder (telsizden, AT V0-37+)</label>
+      <label class="yan"><input type="checkbox" name="acik" checked> Yayında</label>
+      <p class="not mono" id="nOnizleme"></p>
+      <div class="arac"><button class="ana" type="submit">Kaydet</button><button type="button" id="nYeni">Yeni</button><span class="mesaj"></span></div>
+    </form>
+  </section>
+
+  <section class="kart">
     <h2>APRS-IS sunucusu</h2>
     <form class="ayar" id="fIs">
       <div class="alanlar">
@@ -188,11 +253,13 @@ async function yukle() {
   k.call.value = ayar.call; k.passcode.value = ayar.passcode >= 0 ? ayar.passcode : '';
   k.beaconMin.value = ayar.beaconMin; k.lat.value = ayar.lat || ''; k.lon.value = ayar.lon || '';
   k.symTable.value = ayar.symTable; k.symCode.value = ayar.symCode; k.comment.value = ayar.comment; k.gateOn.checked = ayar.gateOn;
+  const t = $('fTx').elements; t.txOn.checked = ayar.txOn; t.rfBeaconMin.value = ayar.rfBeaconMin;
   const i = $('fIs').elements; i.isServer.value = ayar.isServer; i.isPort.value = ayar.isPort; i.isFilter.value = ayar.isFilter;
   const w = $('fWifi').elements; w.wifiSsid.value = ayar.wifiSsid; w.host.value = ayar.host;
   w.wifiPass.placeholder = ayar.wifiPassVar ? 'kayıtlı (değiştirmek için yazın)' : 'şifre yok';
   passNot(); symGuncelle(); isaretle();
   if (ayar.lat || ayar.lon) kh.setView([ayar.lat, ayar.lon], 11);
+  if ((ayar.lat || ayar.lon) && !nIsaret) nh.setView([ayar.lat, ayar.lon], 11);
   const u = [];
   if (ayar.varsayilanSifre) u.push('<div class="uyari bad">Yönetici şifresi hâlâ varsayılan (<code>aselsan</code>). Aşağıdaki Sistem bölümünden değiştirin.</div>');
   if (/^N0CALL/i.test(ayar.call)) u.push('<div class="uyari">Önce çağrı işaretinizi girin. iGate için genellikle -10 SSID kullanılır (ör. TA1XF-10).</div>');
@@ -209,6 +276,15 @@ $('symHazir').onchange = () => {
 };
 gonderici('fKimlik', ['call', 'passcode', 'beaconMin', 'lat', 'lon', 'symTable', 'symCode', 'comment', 'gateOn']);
 gonderici('fIs', ['isServer', 'isPort', 'isFilter']);
+gonderici('fTx', ['txOn', 'rfBeaconMin']);
+$('fDeneme').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = $('fDeneme'), m = f.querySelector('.mesaj'), btn = f.querySelector('button[type=submit]');
+  btn.disabled = true;
+  try { mesaj(m, true, (await A.post('/api/telsiz/gonder', { bilgi: f.elements.bilgi.value })).mesaj); }
+  catch (e) { mesaj(m, false, e.message); }
+  btn.disabled = false;
+};
 gonderici('fWifi', ['wifiSsid', 'wifiPass', 'host'], () => {});
 gonderici('fSifre', ['adminPass'], () => { location.reload(); });
 
@@ -254,6 +330,101 @@ $('fTelsiz').onsubmit = ev => {
   telsizIs(f.querySelector('button[type=submit]'), '/api/telsiz/bayrak', { dg: f.elements.dg.checked ? '1' : '0', tr: f.elements.tr.checked ? '1' : '0' });
 };
 A.get('/api/durum').then(d => telsizCiz(d.telsiz)).catch(() => {});
+
+// Nesneler
+let nesneler = [], nIsaret = null;
+const nh = L.map('nHarita').setView([39, 35], 5);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap' }).addTo(nh);
+const nKatman = L.layerGroup().addTo(nh);
+nh.on('click', e => {
+  const f = $('fNesne').elements;
+  f.lat.value = e.latlng.lat.toFixed(5); f.lon.value = e.latlng.lng.toFixed(5);
+  nIsaretle(); nOnizle();
+});
+function nIsaretle() {
+  const f = $('fNesne').elements, la = parseFloat(f.lat.value), lo = parseFloat(f.lon.value);
+  if (isNaN(la) || isNaN(lo)) return;
+  if (!nIsaret) nIsaret = L.marker([la, lo], { zIndexOffset: 1000 }).addTo(nh); else nIsaret.setLatLng([la, lo]);
+}
+// cihazdaki aprsLatStr / aprsLonStr ile aynı biçim (önizleme için)
+function dm(v, gen, ad, ek) {
+  const a = Math.abs(v); let d = Math.floor(a), m = Math.round((a - d) * 6000) / 100;
+  if (m >= 60) { d++; m = 0; }
+  return String(d).padStart(gen, '0') + m.toFixed(2).padStart(5, '0') + (v < 0 ? ek : ad);
+}
+const TRH = { 'ç': 'c', 'Ç': 'C', 'ğ': 'g', 'Ğ': 'G', 'ı': 'i', 'İ': 'I', 'ö': 'o', 'Ö': 'O', 'ş': 's', 'Ş': 'S', 'ü': 'u', 'Ü': 'U' };
+const ascii = s => s.replace(/[çÇğĞıİöÖşŞüÜ]/g, c => TRH[c]).replace(/[^\x20-\x7e]/g, '');
+function nOnizle() {
+  const f = $('fNesne').elements, la = parseFloat(f.lat.value), lo = parseFloat(f.lon.value);
+  $('nSymOn').innerHTML = A.sym(f.symTable.value + f.symCode.value);
+  const v = f.symTable.value + f.symCode.value, opt = Array.from($('nSymHazir').options).find(o => o.value === v);
+  $('nSymHazir').value = opt ? v : '';
+  if (!f.ad.value.trim() || isNaN(la) || isNaN(lo)) { $('nOnizleme').textContent = ''; return; }
+  const p = ';' + f.ad.value.trim().padEnd(9, ' ') + '*DDHHMMz' + dm(la, 2, 'N', 'S') + f.symTable.value + dm(lo, 3, 'E', 'W') + f.symCode.value + ascii(f.yorum.value.trim());
+  $('nOnizleme').textContent = 'Paket: ' + p + '  (' + p.length + ' / 115 karakter)';
+}
+function nForm(o) {
+  const f = $('fNesne').elements;
+  f.i.value = o ? o.i : '';
+  f.ad.value = o ? o.ad : ''; f.lat.value = o ? o.lat : ''; f.lon.value = o ? o.lon : '';
+  f.symTable.value = o ? o.s[0] : '/'; f.symCode.value = o ? o.s[1] : '[';
+  f.yorum.value = o ? o.yorum : ''; f.dk.value = o ? o.dk : 30;
+  f.is.checked = o ? o.is : true; f.rf.checked = o ? o.rf : false; f.acik.checked = o ? o.acik : true;
+  $('nBaslik').textContent = o ? o.ad + ' düzenleniyor' : 'Yeni nesne';
+  if (o) { nIsaretle(); nh.setView([o.lat, o.lon], 13); }
+  else if (nIsaret) { nh.removeLayer(nIsaret); nIsaret = null; }
+  nOnizle();
+}
+async function nYukle() {
+  const r = await A.get('/api/nesneler');
+  nesneler = r.k;
+  $('nZaman').innerHTML = r.zaman ? '' : '<span class="etiket warn">saat henüz alınmadı (NTP): zaman damgası 111111z gider</span>';
+  const yol = o => [o.is ? 'APRS-IS' : '', o.rf ? 'RF' : ''].filter(Boolean).join(' + ') || '—';
+  const son = o => [o.is ? 'IS ' + (o.sonIs >= 0 ? A.yas(o.sonIs) + ' önce' : '—') : '', o.rf ? 'RF ' + (o.sonRf >= 0 ? A.yas(o.sonRf) + ' önce' : '—') : ''].filter(Boolean).join(' · ');
+  $('nListe').innerHTML = nesneler.map(o => '<tr><td>' + A.sym(o.s, 'k') + '</td><td class="mono"><b>' + A.esc(o.ad) + '</b>' +
+    (o.acik ? '' : ' <span class="etiket muted">kapalı</span>') + '</td><td>' + yol(o) + '</td><td>' + (o.dk ? o.dk + ' dk' : 'elle') +
+    '</td><td class="soluk">' + son(o) + '</td><td class="soluk">' + A.esc(o.yorum) + '</td><td style="white-space:nowrap">' +
+    '<button data-d="' + o.i + '">Düzenle</button> <button data-g="' + o.i + '">Gönder</button> <button class="tehlike" data-s="' + o.i + '">Sil</button></td></tr>').join('') ||
+    '<tr><td colspan="7" class="soluk">Henüz nesne yok.</td></tr>';
+  nKatman.clearLayers();
+  for (const o of nesneler) L.marker([o.lat, o.lon], { opacity: o.acik ? 1 : .5 }).bindTooltip(o.ad).addTo(nKatman);
+}
+$('nListe').onclick = async ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  const m = $('fNesne').querySelector('.mesaj');
+  try {
+    if (b.dataset.d != null) return nForm(nesneler.find(o => o.i == b.dataset.d));
+    if (b.dataset.g != null) mesaj(m, true, (await A.post('/api/nesne/gonder', { i: b.dataset.g })).mesaj);
+    if (b.dataset.s != null) {
+      const o = nesneler.find(x => x.i == b.dataset.s);
+      if (!confirm(o.ad + ' silinsin mi? Haritalardan kalkması için silme paketi gönderilir.')) return;
+      mesaj(m, true, (await A.post('/api/nesne/sil', { i: b.dataset.s })).mesaj);
+      nForm(null);
+    }
+    setTimeout(nYukle, 1500);
+  } catch (e) { mesaj(m, false, e.message); }
+};
+$('fNesne').oninput = () => { nIsaretle(); nOnizle(); };
+$('nSymHazir').onchange = () => {
+  const v = $('nSymHazir').value, f = $('fNesne').elements;
+  if (v.length === 2) { f.symTable.value = v[0]; f.symCode.value = v[1]; }
+  nOnizle();
+};
+$('nYeni').onclick = () => nForm(null);
+$('fNesne').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = $('fNesne'), m = f.querySelector('.mesaj'), btn = f.querySelector('button[type=submit]');
+  btn.disabled = true;
+  try {
+    const r = await A.post('/api/nesne', formVeri(f, ['i', 'ad', 'lat', 'lon', 'symTable', 'symCode', 'yorum', 'dk', 'is', 'rf', 'acik']));
+    mesaj(m, true, r.mesaj);
+    nForm(null);
+    setTimeout(nYukle, 1500);
+  } catch (e) { mesaj(m, false, e.message); }
+  btn.disabled = false;
+};
+nYukle().catch(() => {});
+setInterval(() => nYukle().catch(() => {}), 30000);
 
 // Sistem
 $('fOta').onsubmit = async ev => {

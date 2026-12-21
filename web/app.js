@@ -10,8 +10,9 @@ const A = (() => {
   const SONUC = [
     ['aktarıldı', 'ok'], ['tekrar', 'muted'], ['süzüldü', 'warn'], ['sorgu', 'warn'], ['3. taraf', 'warn'],
     ['bozuk', 'bad'], ['aktarma kapalı', 'muted'], ['APRS-IS yok', 'bad'], ['gönderildi', 'ok'], ['bilgi', 'info'], ['uyarı', 'warn'],
+    ['gönderildi', 'ok'], ['telsiz HATA', 'bad'], ['telsiz meşgul', 'warn'], ['cevap yok', 'bad'], ['uygun değil', 'warn'], ['sınır', 'warn'],
   ];
-  const TUR = ['RF', 'BEACON', 'SİSTEM'];
+  const TUR = ['RF', 'BEACON', 'SİSTEM', 'RF TX'];
 
   async function get(u) {
     const r = await fetch(u, { cache: 'no-store' });
@@ -67,13 +68,13 @@ const A = (() => {
     function ikon(s, self) {
       const eski = (s.rf ? s.yr : s.y) > 1800;
       return L.divIcon({
-        className: 'ist' + (self ? ' ist-ben' : '') + (eski ? ' ist-eski' : '') + (s.rf ? ' ist-rf' : ' ist-is'),
+        className: 'ist' + (self ? ' ist-ben' : '') + (s.n ? ' ist-nesne' : '') + (eski ? ' ist-eski' : '') + (s.rf ? ' ist-rf' : ' ist-is'),
         html: sym(s.s) + '<span class="ist-ad">' + esc(s.c) + '</span>',
         iconSize: [24, 24], iconAnchor: [12, 12], popupAnchor: [0, -12],
       });
     }
     function popup(s) {
-      let h = '<b>' + esc(s.c) + '</b>' + (s.o ? ' <i>(nesne)</i>' : '') + '<br>';
+      let h = '<b>' + esc(s.c) + '</b>' + (s.n ? ' <i>(bu cihazın nesnesi)</i>' : s.o ? ' <i>(nesne)</i>' : '') + '<br>';
       h += 'Son: ' + yas(s.y) + ' önce';
       if (s.rf) h += '<br>RF: ' + s.rf + ' paket' + (s.d ? ' · <b>doğrudan</b>' : ' · digi') + (s.p ? '<br><code>' + esc(s.p) + '</code>' : '');
       if (s.is) h += '<br>APRS-IS: ' + s.is + ' paket';
@@ -94,11 +95,11 @@ const A = (() => {
       if (ig) pts.push([ig.lat, ig.lon]);
       for (const s of st) {
         if (s.lat == null || (igate && s.c === igate.cagri)) continue;
-        if (!s.rf && !ayar.is) continue;
+        if (!s.rf && !ayar.is && !s.n) continue;
         if (ayar.maxYas && (s.rf ? s.yr : s.y) > ayar.maxYas) continue;
         gor.add(s.c);
         let mk = markers.get(s.c);
-        const imza = s.s + '|' + ((s.rf ? s.yr : s.y) > 1800) + '|' + !!s.rf;
+        const imza = s.s + '|' + ((s.rf ? s.yr : s.y) > 1800) + '|' + !!s.rf + '|' + !!s.n;
         if (!mk) {
           mk = L.marker([s.lat, s.lon], { icon: ikon(s) }).addTo(m).bindPopup('');
           mk._imza = imza;

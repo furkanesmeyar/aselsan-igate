@@ -216,3 +216,15 @@ static String fmtCoord(double v, int degDigits, char pos, char neg) {
 
 String aprsLatStr(double lat) { return fmtCoord(lat, 2, 'N', 'S'); }
 String aprsLonStr(double lon) { return fmtCoord(lon, 3, 'E', 'W'); }
+
+// UTF-8 Türkçe harfleri ASCII'ye çevirir, kalan ASCII dışı baytları atar (telsiz yalnız ASCII gönderir)
+String aprsAscii(const String& in) {
+  static const char* const TR[][2] = {{"ç", "c"}, {"Ç", "C"}, {"ğ", "g"}, {"Ğ", "G"}, {"ı", "i"}, {"İ", "I"},
+                                      {"ö", "o"}, {"Ö", "O"}, {"ş", "s"}, {"Ş", "S"}, {"ü", "u"}, {"Ü", "U"}};
+  String s = in;
+  for (auto& t : TR) s.replace(t[0], t[1]);
+  String out;
+  for (size_t i = 0; i < s.length(); i++)
+    if ((uint8_t)s[i] >= 0x20 && (uint8_t)s[i] <= 0x7e) out += s[i];
+  return out;
+}

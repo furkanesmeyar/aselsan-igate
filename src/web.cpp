@@ -8,6 +8,7 @@
 #include "igate.h"
 #include "json.h"
 #include "net.h"
+#include "objects.h"
 #include "radio.h"
 #include "store.h"
 #include "web_files.h"
@@ -66,6 +67,20 @@ void radioInfoJson(JsonW& j) {
   j.kv("sonBayt", ageSec(Radio::lastByteMs()));
   j.kv("acilis", (unsigned long)Radio::bootFrames());
   j.kv("bozuk", (unsigned long)Radio::badLines());
+  const Radio::TxStats& t = Radio::txStats();
+  j.key("tx").obj()
+      .kv("destek", (int)Radio::txSupport())
+      .kv("ok", (unsigned long)t.ok)
+      .kv("hata", (unsigned long)t.err)
+      .kv("mesgul", (unsigned long)t.busy)
+      .kv("birakilan", (unsigned long)(t.gaveUp + t.dropped))
+      .kv("cevapsiz", (unsigned long)t.noReply)
+      .kv("kuyruk", (int)Radio::txPending())
+      .kv("sonCevap", ageSec(t.lastReplyMs))
+      .kv("isRf", cfg.txOn)
+      .kv("rfBeaconDk", (int)cfg.rfBeaconMin)
+      .kv("sonRfBeacon", ageSec(IGate::lastRfBeaconMs()))
+      .endObj();
   j.key("bilgi");
   if (!r.readMs) {
     j.nul();
@@ -141,6 +156,8 @@ void hStatus() {
       .kv("beacon", (unsigned long)s.beacons)
       .kv("isRx", (unsigned long)s.isRx)
       .kv("isBaglanti", (unsigned long)s.isConnects)
+      .kv("isRf", (unsigned long)s.isToRf)
+      .kv("rfBeacon", (unsigned long)s.rfBeacons)
       .endObj();
 
   radioInfoJson(j);
@@ -162,6 +179,7 @@ void hStations() {
       j.kv("lat", s.lat, 5).kv("lon", s.lon, 5).key("s").str(String(s.tab) + s.code);
     }
     if (s.object) j.kv("o", true);
+    if (s.own) j.kv("n", true);
     if (s.rfCount) j.kv("d", s.direct).kv("p", s.path);
     if (s.comment[0]) j.kv("m", s.comment);
     j.endObj();
@@ -205,6 +223,8 @@ void hConfigGet() {
       .kv("isPort", (int)cfg.isPort)
       .kv("isFilter", cfg.isFilter)
       .kv("gateOn", cfg.gateOn)
+      .kv("txOn", cfg.txOn)
+      .kv("rfBeaconMin", (int)cfg.rfBeaconMin)
       .kv("varsayilanSifre", cfg.adminPass == "aselsan")
       .endObj();
   sendJson(j);
@@ -255,6 +275,12 @@ void hConfigPost() {
   if (server.hasArg("isPort")) n.isPort = (uint16_t)argT("isPort").toInt();
   if (server.hasArg("isFilter")) n.isFilter = argT("isFilter");
   if (server.hasArg("gateOn")) n.gateOn = server.arg("gateOn") == "1";
+  if (server.hasArg("txOn")) n.txOn = server.arg("txOn") == "1";
+  if (server.hasArg("rfBeaconMin")) {
+    long b = argT("rfBeaconMin").toInt();
+    if (b != 0 && b < 10) return sendErr(400, "RF beacon aralığı en az 10 dakika (0 = kapalı)");
+    n.rfBeaconMin = (uint16_t)constrain(b, 0L, 1440L);
+  }
   if (server.hasArg("adminPass") && server.arg("adminPass").length()) {
     if (server.arg("adminPass").length() < 6) return sendErr(400, "Yönetici şifresi en az 6 karakter");
     n.adminPass = server.arg("adminPass");
@@ -303,6 +329,78 @@ void hRadioPing() {
   String err;
   if (!Radio::ping(err)) return sendErr(502, err);
   sendOk("Telsiz cevap verdi.");
+}
+
+void hRadioSend() {
+  if (!auth()) return;
+  String info = server.arg("bilgi");
+  String err;
+  if (!IGate::txManual(info, err)) return sendErr(400, err);
+  Store::log(K_SYS, R_INFO, "Deneme paketi telsize verildi: " + info);
+  sendOk("Telsize verildi. Sonuç birkaç saniye içinde paket günlüğünde görünür.");
+}
+
+void hObjects() {
+  JsonW j;
+  j.obj().kv("zaman", Objects::timeValid()).kv("enCok", Objects::MAX_OBJ).key("k").arr();
+  for (int i = 0; i < Objects::count(); i++) {
+    const Objects::Obj& o = Objects::at(i);
+    j.obj()
+        .kv("i", i)
+        .kv("ad", o.name)
+        .kv("lat", o.lat, 6)
+        .kv("lon", o.lon, 6)
+        .key("s").str(String(o.tab) + o.code)
+        .kv("yorum", o.comment)
+        .kv("dk", (int)o.everyMin)
+        .kv("is", o.toIs)
+        .kv("rf", o.toRf)
+        .kv("acik", o.on)
+        .kv("sonIs", ageSec(Objects::lastIsMs(i)))
+        .kv("sonRf", ageSec(Objects::lastRfMs(i)))
+        .kv("paket", Objects::packet(o, false))
+        .endObj();
+  }
+  j.endArr().endObj();
+  sendJson(j);
+}
+
+int argIndex() { return server.hasArg("i") && server.arg("i").length() ? server.arg("i").toInt() : -1; }
+
+void hObjectPut() {
+  if (!auth()) return;
+  Objects::Obj o;
+  if (argT("ad").length() > Objects::OBJ_NAME_MAX) return sendErr(400, "Ad en çok 9 karakter");
+  if (aprsAscii(argT("yorum")).length() > Objects::OBJ_COMMENT_MAX) return sendErr(400, "Yorum en çok 43 karakter");
+  strlcpy(o.name, argT("ad").c_str(), sizeof o.name);
+  o.lat = argT("lat").toDouble();
+  o.lon = argT("lon").toDouble();
+  String st = server.arg("symTable"), sc = server.arg("symCode");
+  if (st.length() != 1 || sc.length() != 1) return sendErr(400, "Sembol geçersiz");
+  o.tab = st[0];
+  o.code = sc[0];
+  strlcpy(o.comment, aprsAscii(argT("yorum")).c_str(), sizeof o.comment);
+  o.everyMin = (uint16_t)constrain(argT("dk").toInt(), 0L, 65535L);
+  o.toIs = server.arg("is") == "1";
+  o.toRf = server.arg("rf") == "1";
+  o.on = server.arg("acik") == "1";
+  String err;
+  if (!Objects::put(argIndex(), o, err)) return sendErr(400, err);
+  sendOk(o.on && (o.toIs || o.toRf) ? "Kaydedildi, gönderiliyor." : "Kaydedildi.");
+}
+
+void hObjectDel() {
+  if (!auth()) return;
+  String err;
+  if (!Objects::remove(argIndex(), err)) return sendErr(400, err);
+  sendOk("Silindi. Haritalardan kalkması için silme paketi gönderildi.");
+}
+
+void hObjectSend() {
+  if (!auth()) return;
+  String err;
+  if (!Objects::sendNow(argIndex(), err)) return sendErr(400, err);
+  sendOk("Gönderiliyor. Sonuç paket günlüğünde.");
 }
 
 void hRestart() {
@@ -385,6 +483,11 @@ void begin() {
   server.on("/api/telsiz/oku", HTTP_POST, hRadioRead);
   server.on("/api/telsiz/bayrak", HTTP_POST, hRadioFlags);
   server.on("/api/telsiz/ping", HTTP_POST, hRadioPing);
+  server.on("/api/telsiz/gonder", HTTP_POST, hRadioSend);
+  server.on("/api/nesneler", HTTP_GET, hObjects);
+  server.on("/api/nesne", HTTP_POST, hObjectPut);
+  server.on("/api/nesne/sil", HTTP_POST, hObjectDel);
+  server.on("/api/nesne/gonder", HTTP_POST, hObjectSend);
   server.on("/api/yeniden", HTTP_POST, hRestart);
   server.on("/api/fabrika", HTTP_POST, hFactory);
   server.on("/api/guncelle", HTTP_POST, hOtaDone, hOtaUpload);

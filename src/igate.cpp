@@ -2,6 +2,7 @@
 #include "aprs.h"
 #include "aprsis.h"
 #include "config.h"
+#include "radio.h"
 #include "store.h"
 
 namespace IGate {
@@ -9,7 +10,11 @@ namespace {
 
 const char* TOCALL = "APZAIG";          // deneysel yazılım tanıtıcısı
 const uint32_t DUP_WINDOW_MS = 30000;
-const int DUP_N = 32;
+const int DUP_N = 48;
+const uint32_t HEARD_MS = 30UL * 60000;  // "RF'te duyuldu" sayılma süresi
+
+// RF'e gönderilen satırın türü (Radio kuyruğundaki etiket)
+enum : uint8_t { TAG_MSG = 1, TAG_POS = 2, TAG_BEACON = 3, TAG_MANUAL = 4 };
 
 struct Dup { uint32_t hash = 0, ms = 0; };
 Dup dups[DUP_N];
@@ -17,6 +22,17 @@ int dupPos = 0;
 uint32_t tBeacon = 0;
 bool beaconPending = true;
 uint32_t tConnectSeen = 0;
+uint32_t tRfBeacon = 0;
+
+// IS -> RF hız sınırı: en çok 6 paket art arda, sonra 10 s'de bir
+const float TOK_MAX = 6, TOK_MS = 10000;
+float tokens = TOK_MAX;
+uint32_t tTok = 0;
+
+// Mesajı RF'e aktarılan gönderenin bir sonraki konum paketi de (30 dk içinde) bir kez aktarılır,
+// alıcı mesajın kimden geldiğini haritada görsün
+struct Follow { char call[10] = {0}; uint32_t ms = 0; };
+Follow follow[8];
 
 uint32_t fnv(const String& s, uint32_t h = 2166136261u) {
   for (size_t i = 0; i < s.length(); i++) {
@@ -36,6 +52,37 @@ bool isDuplicate(const Tnc2& p) {
   dups[dupPos].ms = now;
   dupPos = (dupPos + 1) % DUP_N;
   return false;
+}
+
+bool heardOnRf(const String& call) {
+  const Station* s = Store::find(call);
+  return s && s->lastRfMs && millis() - s->lastRfMs < HEARD_MS;
+}
+
+bool takeToken() {
+  uint32_t now = millis();
+  tokens = min(TOK_MAX, tokens + (now - tTok) / TOK_MS);
+  tTok = now;
+  if (tokens < 1) return false;
+  tokens -= 1;
+  return true;
+}
+
+int followFind(const String& call) {
+  for (int i = 0; i < 8; i++)
+    if (follow[i].ms && millis() - follow[i].ms < HEARD_MS && call.equalsIgnoreCase(follow[i].call)) return i;
+  return -1;
+}
+
+void followAdd(const String& call) {
+  int k = followFind(call);
+  if (k < 0) {
+    k = 0;
+    for (int i = 1; i < 8; i++)
+      if ((int32_t)(follow[i].ms - follow[k].ms) < 0) k = i;
+  }
+  strlcpy(follow[k].call, call.c_str(), sizeof follow[k].call);
+  follow[k].ms = millis() | 1;
 }
 
 bool pathBlocked(const Tnc2& p) {
@@ -106,7 +153,106 @@ Result gate(const Tnc2& pin, String& out) {
   return R_GATED;
 }
 
+// APRS-IS -> RF. Bilinen iGate kuralları:
+//  - yalnız mesajlar (:ALICI    :metin), alıcı son 30 dk içinde RF'te duyulmuşsa
+//  - gönderen RF'te duyuluyorsa aktarılmaz (alıcı onu zaten doğrudan duyar)
+//  - TCPXX / NOGATE / RFONLY / qAX yollu paketler aktarılmaz
+//  - mesajı aktarılan gönderenin sonraki konum paketi bir kez aktarılır
+//  - üçüncü taraf biçimi: }GÖNDEREN>HEDEF,TCPIP,IGATE*:bilgi
+void isToRf(const Tnc2& p) {
+  if (!cfg.txOn || !callIsSet() || p.info.length() == 0) return;
+  for (uint8_t i = 0; i < p.npath; i++) {
+    String e = p.path[i];
+    e.toUpperCase();
+    if (e.startsWith("TCPXX") || e.startsWith("NOGATE") || e.startsWith("RFONLY") || e == "QAX") return;
+  }
+  if (p.src.equalsIgnoreCase(cfg.call) || p.src.equalsIgnoreCase(Radio::info().call)) return;
+  if (heardOnRf(p.src)) return;
+
+  uint8_t tag;
+  int fi = -1;
+  if (p.info[0] == ':' && p.info.length() >= 11 && p.info[10] == ':') {
+    String to = p.info.substring(1, 10);
+    to.trim();
+    if (to.equalsIgnoreCase(cfg.call) || !heardOnRf(to)) return;
+    tag = TAG_MSG;
+  } else {
+    fi = followFind(p.src);
+    if (fi < 0) return;
+    AprsPos pos;
+    if (!aprsDecodePos(p, pos) || pos.object) return;
+    tag = TAG_POS;
+  }
+  if (isDuplicate(p)) return;
+
+  String out = "}" + p.src + ">" + p.dst + ",TCPIP," + cfg.call + "*:" + p.info;
+  const char* what = tag == TAG_MSG ? "IS→RF mesaj: " : "IS→RF konum: ";
+  if (!Radio::txValid(out)) {
+    Store::log(K_TX, R_TX_LONG, String(what) + out);
+    return;
+  }
+  if (!takeToken() || !Radio::txQueue(out, tag)) {
+    Store::log(K_TX, R_TX_LIMIT, String(what) + out);
+    return;
+  }
+  if (fi >= 0) follow[fi].ms = 0;
+  if (tag == TAG_MSG) followAdd(p.src);
+  Store::stats.isToRf++;
+}
+
+void onTxResult(uint8_t tag, const String& info, Radio::TxResult r) {
+  Result res = r == Radio::TX_OK      ? R_TX_OK
+               : r == Radio::TX_ERR   ? R_TX_ERR
+               : r == Radio::TX_GAVEUP ? R_TX_BUSY
+                                       : R_TX_NOREPLY;
+  const char* what = tag == TAG_MSG      ? "IS→RF mesaj: "
+                     : tag == TAG_POS    ? "IS→RF konum: "
+                     : tag == TAG_BEACON ? "RF beacon: "
+                     : tag == TX_TAG_OBJECT ? "Nesne: "
+                                         : "Deneme: ";
+  Store::log(K_TX, res, String(what) + info);
+}
+
+void rfBeaconLoop() {
+  if (!cfg.rfBeaconMin || !positionSet()) return;
+  uint32_t now = millis();
+  bool due = tRfBeacon ? now - tRfBeacon >= (uint32_t)cfg.rfBeaconMin * 60000UL : now > 120000;
+  if (!due) return;
+  tRfBeacon = now | 1;
+  String b = "!" + aprsLatStr(cfg.lat) + cfg.symTable + aprsLonStr(cfg.lon) + cfg.symCode + aprsAscii(cfg.comment);
+  if (b.length() > Radio::TX_MAX_INFO) b = b.substring(0, Radio::TX_MAX_INFO);
+  if (Radio::txQueue(b, TAG_BEACON)) Store::stats.rfBeacons++;
+  else Store::log(K_TX, R_TX_LIMIT, "RF beacon: " + b);
+}
+
 }  // namespace
+
+bool txManual(const String& info, String& err) {
+  if (!Radio::txValid(info)) {
+    err = "Bilgi alanı 1-115 karakter, yalnız ASCII (Türkçe harf yok) olmalı";
+    return false;
+  }
+  if (!Radio::txQueue(info, TAG_MANUAL)) {
+    err = "Gönderim kuyruğu dolu";
+    return false;
+  }
+  return true;
+}
+
+uint32_t lastRfBeaconMs() { return tRfBeacon; }
+
+void ownObject(const String& tnc2, bool killed) {
+  Tnc2 p;
+  if (!tnc2Parse(tnc2, p) || p.info.length() < 11) return;
+  String name = p.info.substring(1, 10);
+  name.trim();
+  if (killed) {
+    Store::remove(name);
+    return;
+  }
+  updateStation(p, SRC_IS);
+  if (Station* s = Store::find(name)) s->own = true;
+}
 
 bool positionSet() { return !(cfg.lat == 0 && cfg.lon == 0); }
 
@@ -117,7 +263,7 @@ String beaconText() {
 
 uint32_t lastBeaconMs() { return tBeacon; }
 
-void begin() {}
+void begin() { Radio::onTx(onTxResult); }
 
 void handleRfLine(const String& line) {
   Store::stats.rfRx++;
@@ -130,7 +276,8 @@ void handleRfLine(const String& line) {
   updateStation(p, SRC_RF);
   if (p.info.length() && p.info[0] == '}') {
     Tnc2 in;
-    if (tnc2Parse(p.info.substring(1), in)) updateStation(in, SRC_RF);
+    // TCPIP içeren iç paket internetten RF'e aktarılmıştır: göndereni RF'te duyulmuş sayılmaz
+    if (tnc2Parse(p.info.substring(1), in) && !pathBlocked(in)) updateStation(in, SRC_RF);
   }
   String out;
   Result r = gate(p, out);
@@ -156,9 +303,11 @@ void handleIsLine(const String& line) {
   Tnc2 p;
   if (!tnc2Parse(line, p)) return;
   updateStation(p, SRC_IS);
+  isToRf(p);
 }
 
 void loop() {
+  rfBeaconLoop();
   // beacon: bağlantı doğrulandıktan ~10 s sonra, sonra her beaconMin dakikada
   if (!AprsIs::verified()) {
     tConnectSeen = 0;

@@ -23,6 +23,8 @@ void configLoad() {
   cfg.isPort = prefs.getUShort("isPort", d.isPort);
   cfg.isFilter = prefs.getString("isFlt", d.isFilter);
   cfg.gateOn = prefs.getBool("gate", d.gateOn);
+  cfg.txOn = prefs.getBool("txOn", d.txOn);
+  cfg.rfBeaconMin = prefs.getUShort("rfBcn", d.rfBeaconMin);
   cfg.adminPass = prefs.getString("admin", d.adminPass);
   prefs.end();
 }
@@ -44,12 +46,17 @@ void configSave() {
   prefs.putUShort("isPort", cfg.isPort);
   prefs.putString("isFlt", cfg.isFilter);
   prefs.putBool("gate", cfg.gateOn);
+  prefs.putBool("txOn", cfg.txOn);
+  prefs.putUShort("rfBcn", cfg.rfBeaconMin);
   prefs.putString("admin", cfg.adminPass);
   prefs.end();
 }
 
 void configFactoryReset() {
   prefs.begin("igate", false);
+  prefs.clear();
+  prefs.end();
+  prefs.begin("nesne", false);      // objects.cpp: nesne listesi
   prefs.clear();
   prefs.end();
   cfg = Config();
