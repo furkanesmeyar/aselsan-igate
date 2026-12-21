@@ -1,6 +1,7 @@
 #include "aprsis.h"
 #include <WiFi.h>
 #include "config.h"
+#include "leds.h"
 #include "store.h"
 
 namespace AprsIs {
@@ -70,7 +71,9 @@ void reconnect() {
 bool send(const String& line) {
   if (!connected()) return false;
   String s = line + "\r\n";
-  return client.print(s) == s.length();
+  if (client.print(s) != s.length()) return false;
+  Leds::pulse(Leds::L_TX, 40);
+  return true;
 }
 
 void loop() {

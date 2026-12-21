@@ -25,7 +25,15 @@ struct Config {
 
   // RF'e gönderme (telsiz yATOLYE AT V0-37+ "TX:" komutu; eski firmware'de etkisiz)
   bool txOn = false;                  // APRS-IS -> RF: RF'te duyulan istasyonlara gelen mesajlar
+  uint16_t txHeardMin = 30;          // alıcı en çok bu kadar dakika önce RF'te duyulmuş olmalı (5-180)
+  uint16_t txMaxKm = 0;               // alıcı iGate'e en çok bu kadar km uzakta, 0 = sınır yok
+  bool txDirectOnly = false;          // alıcı doğrudan (digi'siz) duyulmuş olmalı
   uint16_t rfBeaconMin = 0;           // iGate konumunu telsizden RF'te de gönder, dakika, 0 = kapalı
+
+  // Durum LED'leri (leds.h): güç, internet, igate, rx, tx. -1 = yok.
+  // Varsayılan: kartın üzerindeki LED RX'i gösterir (kartı LOW ile yanıyorsa ters).
+  int8_t ledPin[5] = {-1, -1, -1, -1, -1};
+  uint8_t ledInv = 0;                 // bit i: LED i LOW ile yanar
 
   // Yönetim
   String adminPass = "aselsan";       // web ayar sayfası (kullanıcı adı: admin)
@@ -36,6 +44,7 @@ extern Config cfg;
 void configLoad();
 void configSave();
 void configFactoryReset();
+void ledDefaults(Config& c);
 
 int aprsPasscode(const String& call);
 int32_t effectivePasscode();

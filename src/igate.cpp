@@ -2,6 +2,7 @@
 #include "aprs.h"
 #include "aprsis.h"
 #include "config.h"
+#include "leds.h"
 #include "radio.h"
 #include "store.h"
 
@@ -11,7 +12,7 @@ namespace {
 const char* TOCALL = "APZAIG";          // deneysel yazılım tanıtıcısı
 const uint32_t DUP_WINDOW_MS = 30000;
 const int DUP_N = 48;
-const uint32_t HEARD_MS = 30UL * 60000;  // "RF'te duyuldu" sayılma süresi
+const uint32_t HEARD_MS = 30UL * 60000;  // gönderenin konumunu takip süresi
 
 // RF'e gönderilen satırın türü (Radio kuyruğundaki etiket)
 enum : uint8_t { TAG_MSG = 1, TAG_POS = 2, TAG_BEACON = 3, TAG_MANUAL = 4 };
@@ -54,9 +55,37 @@ bool isDuplicate(const Tnc2& p) {
   return false;
 }
 
+uint32_t heardMs() { return (uint32_t)constrain(cfg.txHeardMin, 5, 180) * 60000UL; }
+
 bool heardOnRf(const String& call) {
   const Station* s = Store::find(call);
-  return s && s->lastRfMs && millis() - s->lastRfMs < HEARD_MS;
+  return s && s->lastRfMs && millis() - s->lastRfMs < heardMs();
+}
+
+double distKm(double la1, double lo1, double la2, double lo2) {
+  const double r = M_PI / 180;
+  double a = sin((la2 - la1) * r / 2), b = sin((lo2 - lo1) * r / 2);
+  double h = a * a + cos(la1 * r) * cos(la2 * r) * b * b;
+  return 2 * 6371.0 * asin(sqrt(h));
+}
+
+// IS -> RF alıcısı uygun mu: süre, doğrudan duyulma, uzaklık. why: günlük için neden
+bool rfTargetOk(const String& call, String& why) {
+  const Station* s = Store::find(call);
+  if (!s || !s->lastRfMs || millis() - s->lastRfMs >= heardMs()) return false;   // sessizce: RF'te yok
+  if (cfg.txDirectOnly && !s->direct) {
+    why = "alıcı yalnız digi üzerinden duyuldu";
+    return false;
+  }
+  // konumu bilinmeyen alıcı RF'te duyulduğu için yakın sayılır
+  if (cfg.txMaxKm && s->hasPos && positionSet()) {
+    double km = distKm(cfg.lat, cfg.lon, s->lat, s->lon);
+    if (km > cfg.txMaxKm) {
+      why = "alıcı " + String((int)km) + " km uzakta (sınır " + String(cfg.txMaxKm) + " km)";
+      return false;
+    }
+  }
+  return true;
 }
 
 bool takeToken() {
@@ -174,7 +203,12 @@ void isToRf(const Tnc2& p) {
   if (p.info[0] == ':' && p.info.length() >= 11 && p.info[10] == ':') {
     String to = p.info.substring(1, 10);
     to.trim();
-    if (to.equalsIgnoreCase(cfg.call) || !heardOnRf(to)) return;
+    if (to.equalsIgnoreCase(cfg.call)) return;
+    String why;
+    if (!rfTargetOk(to, why)) {
+      if (why.length()) Store::log(K_TX, R_TX_LIMIT, "IS→RF aktarılmadı (" + why + "): " + p.src + ">" + p.dst + ":" + p.info);
+      return;
+    }
     tag = TAG_MSG;
   } else {
     fi = followFind(p.src);
@@ -201,6 +235,7 @@ void isToRf(const Tnc2& p) {
 }
 
 void onTxResult(uint8_t tag, const String& info, Radio::TxResult r) {
+  if (r == Radio::TX_OK) Leds::pulse(Leds::L_TX, 400);
   Result res = r == Radio::TX_OK      ? R_TX_OK
                : r == Radio::TX_ERR   ? R_TX_ERR
                : r == Radio::TX_GAVEUP ? R_TX_BUSY

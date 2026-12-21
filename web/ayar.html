@@ -70,8 +70,13 @@
     <h2>RF'e gönderme (telsiz yATOLYE AT V0-37 ve sonrası)</h2>
     <p class="not">Yeni telsiz yazılımı seri porttan gelen <code>TX:</code> satırlarını kendi çağrı işaretiyle <code>APIZCI,WIDE2-1</code> yoluyla 144,800'de gönderir. Eski yazılımda bu ayarların etkisi yoktur; panelde “cevap yok” görünür. Telsiz yalnız APRS ekranındayken gönderir.</p>
     <form class="ayar" id="fTx">
-      <label class="yan"><input type="checkbox" name="txOn"> APRS-IS → RF: RF'te son 30 dakikada duyulan istasyonlara gelen mesajları telsizden gönder</label>
-      <p class="not">Yalnız mesajlar aktarılır, gönderen RF'te duyuluyorsa aktarılmaz; mesajı aktarılan gönderenin bir sonraki konumu da bir kez aktarılır. En çok 6 paket art arda, sonra 10 saniyede bir. Paket 115 karaktere sığmalı ve Türkçe harf içermemeli. Bu ayar açıkken iGate sembolü olarak <code>I&amp;</code> seçin.</p>
+      <label class="yan"><input type="checkbox" name="txOn"> APRS-IS → RF: RF'te duyulan istasyonlara gelen mesajları telsizden gönder</label>
+      <div class="alanlar">
+        <label>Alıcı en çok kaç km uzakta (0 = sınır yok)<input name="txMaxKm" type="number" min="0" max="1000"></label>
+        <label>Alıcı en çok kaç dakika önce duyulmuş (5-180)<input name="txHeardMin" type="number" min="5" max="180"></label>
+      </div>
+      <label class="yan"><input type="checkbox" name="txDirectOnly"> Yalnız doğrudan duyulan alıcılar (digi üzerinden gelenler hariç)</label>
+      <p class="not">Uzaklık, alıcının bilinen son konumu ile iGate konumu arasında ölçülür. Konumu bilinmeyen alıcı RF'te duyulduğu için yakın sayılır. Uzaklık ya da digi yüzünden aktarılmayan mesajlar günlükte nedeniyle görünür. Yalnız mesajlar aktarılır, gönderen RF'te duyuluyorsa aktarılmaz; mesajı aktarılan gönderenin bir sonraki konumu da bir kez aktarılır. En çok 6 paket art arda, sonra 10 saniyede bir. Paket 115 karaktere sığmalı ve Türkçe harf içermemeli. Bu ayar açıkken iGate sembolü olarak <code>I&amp;</code> seçin.</p>
       <div class="alanlar">
         <label>RF beacon aralığı (dakika, 0 = kapalı)<input name="rfBeaconMin" type="number" min="0" max="1440"></label>
       </div>
@@ -155,6 +160,18 @@
       </div>
       <p class="not">Kaydedince cihaz yeniden başlar. Ağa bağlanamazsa 20 saniye sonra kurulum ağını açar: <b>ASELSAN-iGate-xxxx</b>, şifre <code>aselsan4000</code>, adres <code>192.168.4.1</code>.</p>
       <div class="arac"><button class="ana" type="submit">Kaydet ve yeniden başlat</button><span class="mesaj"></span></div>
+    </form>
+  </section>
+
+  <section class="kart">
+    <h2>LED'ler</h2>
+    <p class="not">Her LED'i bir GPIO'ya bağlayın: GPIO → 330 Ω direnç → LED (+) · LED (−) → GND. Boş bırakılan LED kullanılmaz. <b>Ters</b>: LED, pin LOW olunca yanıyorsa (ör. C3 Super Mini'nin kart üstü LED'i). <span id="ledKart"></span></p>
+    <form class="ayar" id="fLed">
+      <div class="tablo"><table>
+        <thead><tr><th>LED</th><th>Ne gösterir</th><th>GPIO</th><th>Ters</th></tr></thead>
+        <tbody id="ledSatir"></tbody>
+      </table></div>
+      <div class="arac"><button class="ana" type="submit">Kaydet</button><button type="button" id="ledOneri">Önerilen pinler</button><button type="button" id="ledTest">LED'leri sına</button><span class="mesaj"></span></div>
     </form>
   </section>
 
@@ -254,10 +271,11 @@ async function yukle() {
   k.beaconMin.value = ayar.beaconMin; k.lat.value = ayar.lat || ''; k.lon.value = ayar.lon || '';
   k.symTable.value = ayar.symTable; k.symCode.value = ayar.symCode; k.comment.value = ayar.comment; k.gateOn.checked = ayar.gateOn;
   const t = $('fTx').elements; t.txOn.checked = ayar.txOn; t.rfBeaconMin.value = ayar.rfBeaconMin;
+  t.txMaxKm.value = ayar.txMaxKm; t.txHeardMin.value = ayar.txHeardMin; t.txDirectOnly.checked = ayar.txDirectOnly;
   const i = $('fIs').elements; i.isServer.value = ayar.isServer; i.isPort.value = ayar.isPort; i.isFilter.value = ayar.isFilter;
   const w = $('fWifi').elements; w.wifiSsid.value = ayar.wifiSsid; w.host.value = ayar.host;
   w.wifiPass.placeholder = ayar.wifiPassVar ? 'kayıtlı (değiştirmek için yazın)' : 'şifre yok';
-  passNot(); symGuncelle(); isaretle();
+  passNot(); symGuncelle(); isaretle(); ledCiz();
   if (ayar.lat || ayar.lon) kh.setView([ayar.lat, ayar.lon], 11);
   if ((ayar.lat || ayar.lon) && !nIsaret) nh.setView([ayar.lat, ayar.lon], 11);
   const u = [];
@@ -276,7 +294,7 @@ $('symHazir').onchange = () => {
 };
 gonderici('fKimlik', ['call', 'passcode', 'beaconMin', 'lat', 'lon', 'symTable', 'symCode', 'comment', 'gateOn']);
 gonderici('fIs', ['isServer', 'isPort', 'isFilter']);
-gonderici('fTx', ['txOn', 'rfBeaconMin']);
+gonderici('fTx', ['txOn', 'txMaxKm', 'txHeardMin', 'txDirectOnly', 'rfBeaconMin']);
 $('fDeneme').onsubmit = async ev => {
   ev.preventDefault();
   const f = $('fDeneme'), m = f.querySelector('.mesaj'), btn = f.querySelector('button[type=submit]');
@@ -425,6 +443,35 @@ $('fNesne').onsubmit = async ev => {
 };
 nYukle().catch(() => {});
 setInterval(() => nYukle().catch(() => {}), 30000);
+
+// LED'ler
+const LED_ACIKLAMA = [
+  'Yanık: çalışıyor. Hızlı yanıp söner: BOOT basılı, bırakmazsanız ayarlar silinir.',
+  'Yanık: APRS-IS bağlı. Yavaş: WiFi var, APRS-IS yok. Hızlı: kurulum ağı açık. Sönük: WiFi yok.',
+  'Yanık: telsizden son 30 dakikada veri geldi. Yavaş: telsizden veri yok. Sönük: aktarma kapalı.',
+  'RF\'ten her pakette kısa yanar.',
+  'APRS-IS\'e her gönderimde kısa, telsiz RF\'te gönderince uzun yanar.',
+];
+// kartlara göre güvenli pinler (telsiz, BOOT, USB, flash ve strapping pinleri dışında)
+const LED_ONERI = { esp32: [25, 26, 27, 32, 33], esp32c3: [0, 1, 3, 6, 7], esp32s2: [3, 5, 7, 9, 11], esp32s3: [4, 5, 6, 7, 15] };
+function ledCiz() {
+  $('ledSatir').innerHTML = ayar.ledler.map((l, i) => '<tr><td><b>' + A.esc(l.ad) + '</b></td><td class="soluk">' + LED_ACIKLAMA[i] +
+    '</td><td><input name="led' + i + '" type="number" min="0" max="48" style="width:80px" value="' + (l.pin >= 0 ? l.pin : '') + '" placeholder="yok"></td>' +
+    '<td><input type="checkbox" name="ters' + i + '"' + (l.ters ? ' checked' : '') + '></td></tr>').join('');
+  const o = LED_ONERI[ayar.kart];
+  $('ledKart').textContent = 'Kart: ' + ayar.kart + (ayar.kartLed >= 0 ? ', kart üstü LED GPIO ' + ayar.kartLed : '') + (o ? '. Önerilen: ' + o.join(', ') + '.' : '');
+}
+$('ledOneri').onclick = () => {
+  const o = LED_ONERI[ayar.kart], f = $('fLed').elements;
+  if (!o) return;
+  o.forEach((p, i) => { f['led' + i].value = p; f['ters' + i].checked = false; });
+  mesaj($('fLed').querySelector('.mesaj'), true, 'Önerilen pinler yazıldı. Kaydet ile onaylayın.');
+};
+$('ledTest').onclick = async () => {
+  const m = $('fLed').querySelector('.mesaj');
+  try { mesaj(m, true, (await A.post('/api/led/test')).mesaj); } catch (e) { mesaj(m, false, e.message); }
+};
+gonderici('fLed', ['led0', 'led1', 'led2', 'led3', 'led4', 'ters0', 'ters1', 'ters2', 'ters3', 'ters4']);
 
 // Sistem
 $('fOta').onsubmit = async ev => {

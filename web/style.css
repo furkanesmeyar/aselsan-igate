@@ -93,3 +93,12 @@ input[type=checkbox] { width: auto; }
 
 footer.alt { max-width: 1500px; margin: 0 auto; padding: 4px 16px 24px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between;
   color: var(--muted); font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* durum LED'leri (panel) */
+.ledler { display: flex; gap: 12px; flex-wrap: wrap; }
+.led { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; }
+.led i { width: 10px; height: 10px; border-radius: 50%; background: #3a4150; display: inline-block; }
+.led.yanik i { background: var(--renk); box-shadow: 0 0 6px var(--renk); }
+.led.yavas i { background: var(--renk); animation: ledYan 1s steps(1) infinite; }
+.led.hizli i { background: var(--renk); animation: ledYan .25s steps(1) infinite; }
+@keyframes ledYan { 50% { background: #3a4150; box-shadow: none; } }

@@ -142,11 +142,34 @@ Her satıra `TX:OK`, `TX:MESGUL` ya da `TX:HATA` ile cevap verir. iGate satırla
 
 Ayarlar → **RF'e gönderme** bölümünde, ikisi de varsayılan olarak kapalı:
 
-- **APRS-IS → RF mesaj aktarımı.** Yalnız mesajlar (`:ALICI    :metin`, ack/rej dahil), alıcı son 30 dakikada RF'te duyulmuşsa aktarılır. Gönderen RF'te duyuluyorsa, yolunda `TCPXX` / `NOGATE` / `RFONLY` / `qAX` varsa aktarılmaz. Mesajı aktarılan gönderenin sonraki konum paketi 30 dakika içinde bir kez aktarılır. Paketler üçüncü taraf biçiminde gider: `}TA1ABC-9>APDR16,TCPIP,TA1XF-10*::TA1XF-7  :merhaba{12`. En çok 6 paket art arda, sonra 10 saniyede bir. APRS-IS sunucusu, iGate'in RF'ten aktardığı istasyonlara gelen mesajları filtreden bağımsız olarak gönderir.
+- **APRS-IS → RF mesaj aktarımı.** Yalnız mesajlar (`:ALICI    :metin`, ack/rej dahil), alıcı RF'te duyulmuşsa aktarılır. Ayarlanabilenler: alıcının en çok kaç dakika önce duyulduğu (varsayılan 30, 5–180), iGate'e en çok kaç km uzakta olduğu (varsayılan 0 = sınır yok; konumu bilinmeyen alıcı yakın sayılır) ve yalnız doğrudan (digi'siz) duyulan alıcılar. Gönderen RF'te duyuluyorsa, yolunda `TCPXX` / `NOGATE` / `RFONLY` / `qAX` varsa aktarılmaz. Mesajı aktarılan gönderenin sonraki konum paketi 30 dakika içinde bir kez aktarılır. Paketler üçüncü taraf biçiminde gider: `}TA1ABC-9>APDR16,TCPIP,TA1XF-10*::TA1XF-7  :merhaba{12`. En çok 6 paket art arda, sonra 10 saniyede bir. APRS-IS sunucusu, iGate'in RF'ten aktardığı istasyonlara gelen mesajları filtreden bağımsız olarak gönderir.
 - **RF beacon.** iGate konumu, sembolü ve yorumu telsizin çağrısıyla RF'te gönderilir.
 - **Deneme paketi.** Bağlantıyı ve telsiz yazılımını sınamak için elle bir bilgi alanı gönderilir.
 
 Sınırlar: bilgi alanı en çok 115 karakter (üçüncü taraf başlığıyla birlikte), yalnız ASCII. Uzun ya da Türkçe harfli mesajlar aktarılmaz, günlükte "uygun değil" görünür. Çağrı ve yol (`WIDE2-1`) telsizde sabittir. Telsiz satırı alırken duyduğu paket kaybolur (yaklaşık 0,1 s).
+
+## Durum LED'leri
+
+Beş LED isteğe bağlıdır. Pinleri **Ayarlar → LED'ler** bölümünden seçilir, yeniden derleme gerekmez. Bağlantı: GPIO → 330 Ω direnç → LED (+), LED (−) → GND.
+
+| LED | Yanık | Yavaş yanıp söner | Hızlı yanıp söner | Sönük |
+|---|---|---|---|---|
+| Güç | çalışıyor | | BOOT basılı (bırakılmazsa 8 s'de ayarlar silinir) | |
+| İnternet | APRS-IS bağlı | WiFi var, APRS-IS yok | kurulum ağı açık | WiFi yok |
+| iGate | telsizden son 30 dk'da veri geldi | telsizden veri yok | | aktarma kapalı |
+| RX | RF'ten her pakette kısa yanar | | | |
+| TX | APRS-IS'e her gönderimde kısa, telsiz RF'te gönderince uzun yanar | | | |
+
+Önerilen pinler ("Önerilen pinler" düğmesi bunları doldurur):
+
+| Kart | Güç | İnternet | iGate | RX | TX |
+|---|---|---|---|---|---|
+| ESP32 DevKit | 25 | 26 | 27 | 32 | 33 |
+| ESP32-C3 Super Mini | 0 | 1 | 3 | 6 | 7 |
+| ESP32-S2 Mini | 3 | 5 | 7 | 9 | 11 |
+| ESP32-S3 DevKitC | 4 | 5 | 6 | 7 | 15 |
+
+Fabrika ayarında yalnız kart üstü LED, RX LED'i olarak kullanılır. Telsiz hattı, BOOT, USB ve flash pinleri seçilemez. "LED'leri sına" düğmesi LED'leri sırayla yakar. Panelin Cihaz kartında aynı durumlar sanal LED olarak da görünür.
 
 ## Nesneler
 
@@ -176,6 +199,7 @@ Nesne silinince, kapatılınca ya da adı değişince eski hali "silinmiş nesne
 | `src/radio.*` | Telsiz seri hattı: TNC2 satırlarını ve servis protokolü çerçevelerini ayırma, EEPROM 0x6E0–0x733 okuma, 0x733 (TR/DG/IG) yazma, `TX:` gönderim kuyruğu |
 | `src/aprs.*` | TNC2 ayrıştırma; konum, nesne, öğe, sıkıştırılmış ve Mic-E çözme |
 | `src/igate.*` | Aktarma kuralları (RF → IS, IS → RF), tekrar süzgeci, istasyon tablosu, beacon |
+| `src/leds.*` | Durum LED'leri (pinler ayarlardan), `src/pins.h` kart pinleri |
 | `src/objects.*` | Nesneler: kalıcı liste, zamanlama, APRS-IS / RF gönderimi, silme paketi |
 | `src/aprsis.*` | APRS-IS istemcisi (giriş, doğrulama, yeniden bağlanma) |
 | `src/net.*` | WiFi; kurulum ağı ve captive portal |

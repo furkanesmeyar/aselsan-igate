@@ -7,6 +7,8 @@
 #include "config.h"
 #include "igate.h"
 #include "json.h"
+#include "leds.h"
+#include "pins.h"
 #include "net.h"
 #include "objects.h"
 #include "radio.h"
@@ -225,8 +227,16 @@ void hConfigGet() {
       .kv("gateOn", cfg.gateOn)
       .kv("txOn", cfg.txOn)
       .kv("rfBeaconMin", (int)cfg.rfBeaconMin)
-      .kv("varsayilanSifre", cfg.adminPass == "aselsan")
-      .endObj();
+      .kv("txHeardMin", (int)cfg.txHeardMin)
+      .kv("txMaxKm", (int)cfg.txMaxKm)
+      .kv("txDirectOnly", cfg.txDirectOnly)
+      .kv("varsayilanSifre", cfg.adminPass == "aselsan");
+  j.kv("kart", IGATE_KART).kv("kartLed", PIN_LED);
+  j.key("ledler").arr();
+  for (int i = 0; i < Leds::L_COUNT; i++)
+    j.obj().kv("ad", Leds::name((Leds::Id)i)).kv("pin", (int)cfg.ledPin[i]).kv("ters", ((cfg.ledInv >> i) & 1) != 0).endObj();
+  j.endArr();
+  j.endObj();
   sendJson(j);
 }
 
@@ -276,6 +286,17 @@ void hConfigPost() {
   if (server.hasArg("isFilter")) n.isFilter = argT("isFilter");
   if (server.hasArg("gateOn")) n.gateOn = server.arg("gateOn") == "1";
   if (server.hasArg("txOn")) n.txOn = server.arg("txOn") == "1";
+  if (server.hasArg("txHeardMin")) {
+    long v = argT("txHeardMin").toInt();
+    if (v < 5 || v > 180) return sendErr(400, "Duyulma süresi 5-180 dakika olmalı");
+    n.txHeardMin = (uint16_t)v;
+  }
+  if (server.hasArg("txMaxKm")) {
+    long v = argT("txMaxKm").toInt();
+    if (v < 0 || v > 1000) return sendErr(400, "Uzaklık 0-1000 km olmalı (0 = sınır yok)");
+    n.txMaxKm = (uint16_t)v;
+  }
+  if (server.hasArg("txDirectOnly")) n.txDirectOnly = server.arg("txDirectOnly") == "1";
   if (server.hasArg("rfBeaconMin")) {
     long b = argT("rfBeaconMin").toInt();
     if (b != 0 && b < 10) return sendErr(400, "RF beacon aralığı en az 10 dakika (0 = kapalı)");
@@ -286,11 +307,30 @@ void hConfigPost() {
     n.adminPass = server.arg("adminPass");
   }
 
+  bool ledChanged = false;
+  for (int i = 0; i < Leds::L_COUNT; i++) {
+    String k = "led" + String(i);
+    if (!server.hasArg(k)) continue;
+    ledChanged = true;
+    String v = argT(k.c_str());
+    int pin = v.length() ? v.toInt() : -1;
+    String why;
+    if (pin < -1 || !Leds::pinUsable(pin, why))
+      return sendErr(400, String(Leds::name((Leds::Id)i)) + " LED'i: GPIO " + String(pin) + " kullanılamaz (" + why + ")");
+    for (int k2 = 0; k2 < i; k2++)
+      if (pin >= 0 && n.ledPin[k2] == pin)
+        return sendErr(400, "GPIO " + String(pin) + " iki LED'e verilmiş");
+    n.ledPin[i] = (int8_t)pin;
+    if (server.arg("ters" + String(i)) == "1") n.ledInv |= (1 << i);
+    else n.ledInv &= ~(1 << i);
+  }
+
   bool wifiChanged = n.wifiSsid != cfg.wifiSsid || n.wifiPass != cfg.wifiPass || n.hostname != cfg.hostname;
   bool isChanged = n.call != cfg.call || n.passcode != cfg.passcode || n.isServer != cfg.isServer ||
                    n.isPort != cfg.isPort || n.isFilter != cfg.isFilter;
   cfg = n;
   configSave();
+  if (ledChanged) Leds::apply();
   Store::log(K_SYS, R_INFO, "Ayarlar kaydedildi");
   if (wifiChanged) {
     restartAt = millis() + 1500;
@@ -403,6 +443,12 @@ void hObjectSend() {
   sendOk("Gönderiliyor. Sonuç paket günlüğünde.");
 }
 
+void hLedTest() {
+  if (!auth()) return;
+  Leds::test();
+  sendOk("LED'ler sırayla yanıyor: güç, internet, iGate, RX, TX, sonra hepsi.");
+}
+
 void hRestart() {
   if (!auth()) return;
   restartAt = millis() + 1000;
@@ -488,6 +534,7 @@ void begin() {
   server.on("/api/nesne", HTTP_POST, hObjectPut);
   server.on("/api/nesne/sil", HTTP_POST, hObjectDel);
   server.on("/api/nesne/gonder", HTTP_POST, hObjectSend);
+  server.on("/api/led/test", HTTP_POST, hLedTest);
   server.on("/api/yeniden", HTTP_POST, hRestart);
   server.on("/api/fabrika", HTTP_POST, hFactory);
   server.on("/api/guncelle", HTTP_POST, hOtaDone, hOtaUpload);

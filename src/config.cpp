@@ -1,6 +1,7 @@
 #include "config.h"
 #include "aprs.h"
 #include <Preferences.h>
+#include "pins.h"
 
 Config cfg;
 static Preferences prefs;
@@ -25,7 +26,16 @@ void configLoad() {
   cfg.gateOn = prefs.getBool("gate", d.gateOn);
   cfg.txOn = prefs.getBool("txOn", d.txOn);
   cfg.rfBeaconMin = prefs.getUShort("rfBcn", d.rfBeaconMin);
+  cfg.txHeardMin = prefs.getUShort("txMin", d.txHeardMin);
+  cfg.txMaxKm = prefs.getUShort("txKm", d.txMaxKm);
+  cfg.txDirectOnly = prefs.getBool("txDir", d.txDirectOnly);
   cfg.adminPass = prefs.getString("admin", d.adminPass);
+  if (prefs.getBytesLength("ledP") == sizeof cfg.ledPin) {
+    prefs.getBytes("ledP", cfg.ledPin, sizeof cfg.ledPin);
+    cfg.ledInv = prefs.getUChar("ledI", 0);
+  } else {                            // hiç ayarlanmadı: kart LED'i = RX
+    ledDefaults(cfg);
+  }
   prefs.end();
 }
 
@@ -48,7 +58,12 @@ void configSave() {
   prefs.putBool("gate", cfg.gateOn);
   prefs.putBool("txOn", cfg.txOn);
   prefs.putUShort("rfBcn", cfg.rfBeaconMin);
+  prefs.putUShort("txMin", cfg.txHeardMin);
+  prefs.putUShort("txKm", cfg.txMaxKm);
+  prefs.putBool("txDir", cfg.txDirectOnly);
   prefs.putString("admin", cfg.adminPass);
+  prefs.putBytes("ledP", cfg.ledPin, sizeof cfg.ledPin);
+  prefs.putUChar("ledI", cfg.ledInv);
   prefs.end();
 }
 
@@ -60,6 +75,13 @@ void configFactoryReset() {
   prefs.clear();
   prefs.end();
   cfg = Config();
+  ledDefaults(cfg);
+}
+
+void ledDefaults(Config& c) {
+  for (auto& p : c.ledPin) p = -1;
+  c.ledPin[3] = PIN_LED;              // RX
+  c.ledInv = (PIN_LED >= 0 && LED_ON == LOW) ? (1 << 3) : 0;
 }
 
 // APRS-IS passcode: çağrı işaretinin (SSID'siz, büyük harf) 15 bit özeti

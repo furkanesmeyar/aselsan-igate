@@ -105,6 +105,14 @@ function txOzet(t) {
   return destek + ' ' + A.esc(acik) + (t.ok || t.hata || t.cevapsiz ? '<br><span class="soluk">' + t.ok + ' gönderildi · ' + t.hata + ' hata · ' + t.cevapsiz + ' cevapsız' + (t.kuyruk ? ' · kuyrukta ' + t.kuyruk : '') + '</span>' : '');
 }
 
+// cihazdaki leds.cpp mantığının aynısı: fiziksel LED takılı olmasa da durum görünsün
+function ledler(d) {
+  const net = d.wifi.ap && !d.wifi.bagli ? 'hizli' : !d.wifi.bagli ? '' : d.is.dogrulandi ? 'yanik' : 'yavas';
+  const ig = !d.igate.aktarma ? '' : (d.telsiz.sonBayt >= 0 && d.telsiz.sonBayt < 1800 ? 'yanik' : 'yavas');
+  const l = (ad, durum, renk) => '<span class="led ' + durum + '" style="--renk:' + renk + '"><i></i>' + ad + '</span>';
+  return '<span class="ledler">' + l('Güç', 'yanik', '#e5484d') + l('İnternet', net, '#3b82f6') + l('iGate', ig, '#2fbf71') + '</span>';
+}
+
 function durumCiz(d) {
   durum = d;
   $('cagri').textContent = d.igate.cagri;
@@ -144,6 +152,7 @@ function durumCiz(d) {
     ['Ağ', A.esc(d.wifi.ssid || '—')],
     ['Boş bellek', Math.round(d.bellek / 1024) + ' KB'],
     ['Yazılım', A.esc(d.surum)],
+    ['LED\'ler', ledler(d)],
   ]);
   uyarilar(d);
 }
