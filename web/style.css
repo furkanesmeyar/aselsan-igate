@@ -44,6 +44,9 @@ main { padding: 16px; max-width: 1500px; margin: 0 auto; display: grid; gap: 16p
 .izgara { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 16px; }
 @media (max-width: 900px) { .izgara { grid-template-columns: 1fr; } }
 #harita { height: 480px; border-radius: 10px; overflow: hidden; }
+/* panel: harita kartı sağ sütun kadar uzar */
+.izgara > section.kart { display: flex; flex-direction: column; }
+.izgara > section.kart #harita { flex: 1; height: auto; min-height: 480px; }
 dl.bilgi { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; }
 dl.bilgi dt { color: var(--muted); } dl.bilgi dd { margin: 0; overflow-wrap: anywhere; }
 .uyarilar { display: grid; gap: 8px; } .uyarilar:empty { display: none; }

@@ -13,6 +13,13 @@ RF 144.800 ──► ASELSAN 4021/4025 ──RS232 9600 8N1──► MAX3232 ─
 - **Web paneli (`/`):** Durum, sayaçlar, harita, istasyon listesi ve paket günlüğü.
 - **İstasyon ekranı (`/ekran`):** Kulüp veya istasyonda TV ya da monitöre yansıtmak için tam ekran sayfa. Harita, son duyulan istasyonlar, durum ışıkları ve saat içerir. Dokunmadan çalışır.
 - **Ayarlar (`/ayar`):** Çağrı işareti, konum (haritadan seçilebilir), APRS-IS, telsiz ayarları, WiFi, şifre ve web üzerinden yazılım güncelleme.
+- **RF'e gönderme (telsiz AT V0-37+):** APRS-IS'ten gelen mesajları RF'te duyulan istasyonlara telsizden basar; uzaklık ve süre sınırı ayarlanır.
+- **Nesneler:** Toplantı yeri, röle gibi APRS nesnelerini APRS-IS'e ve/veya RF'e yayımlar.
+- **Durum LED'leri:** Güç, internet, iGate, RX ve TX; pinler arayüzden seçilir.
+
+![Web paneli](docs/img/panel.png)
+
+<sub>Görsellerdeki istasyonlar ve sayılar örnek veridir.</sub>
 
 ## Malzeme
 
@@ -98,6 +105,11 @@ python3 tools/dist.py --out <klasör> [--kanal kararli|beta]
 
 Ağa bağlanamazsa cihaz 20 saniye sonra kurulum ağını yeniden açar. Şifreyi unutursanız, cihaz çalışırken **BOOT** düğmesini 8 saniye basılı tutun; tüm ayarlar silinir.
 
+Ayarlar → **Telsiz** bölümü telsizin APRS ayarlarını okur; digipeater (DG) ve izleyici (TR) buradan açılıp kapatılır:
+
+![Telsiz ayarları](docs/img/ayar-telsiz.png)
+
+
 ## İstasyon ekranı
 
 TV'ye bağlı bir bilgisayarda, Raspberry Pi'de ya da akıllı TV tarayıcısında `http://igate.local/ekran` adresini açıp tam ekrana alın (F11).
@@ -110,6 +122,9 @@ TV'ye bağlı bir bilgisayarda, Raspberry Pi'de ya da akıllı TV tarayıcısın
 | `/ekran?saat=24` | Haritada son 24 saat |
 
 Haritada iGate'in doğrudan duyduğu istasyonlar yeşil kesikli çizgiyle bağlanır. Böylece kapsama alanı görünür.
+
+![İstasyon ekranı](docs/img/ekran.png)
+
 
 ## Haritada telsiz ve iGate
 
@@ -148,6 +163,9 @@ Ayarlar → **RF'e gönderme** bölümünde, ikisi de varsayılan olarak kapalı
 
 Sınırlar: bilgi alanı en çok 115 karakter (üçüncü taraf başlığıyla birlikte), yalnız ASCII. Uzun ya da Türkçe harfli mesajlar aktarılmaz, günlükte "uygun değil" görünür. Çağrı ve yol (`WIDE2-1`) telsizde sabittir. Telsiz satırı alırken duyduğu paket kaybolur (yaklaşık 0,1 s).
 
+![RF'e gönderme ayarları](docs/img/ayar-rf.png)
+
+
 ## Durum LED'leri
 
 Beş LED isteğe bağlıdır. Pinleri **Ayarlar → LED'ler** bölümünden seçilir, yeniden derleme gerekmez. Bağlantı: GPIO → 330 Ω direnç → LED (+), LED (−) → GND.
@@ -171,18 +189,24 @@ Beş LED isteğe bağlıdır. Pinleri **Ayarlar → LED'ler** bölümünden seç
 
 Fabrika ayarında yalnız kart üstü LED, RX LED'i olarak kullanılır. Telsiz hattı, BOOT, USB ve flash pinleri seçilemez. "LED'leri sına" düğmesi LED'leri sırayla yakar. Panelin Cihaz kartında aynı durumlar sanal LED olarak da görünür.
 
+![LED ayarları](docs/img/ayar-led.png)
+
+
 ## Nesneler
 
 Ayarlar → **Nesneler** bölümünden en çok 10 APRS nesnesi tanımlanabilir: toplantı yeri, röle, etkinlik, acil durum noktası gibi. Her nesne için:
 
 - ad (en çok 9 karakter), konum (haritaya tıklayarak), sembol, yorum (en çok 43 karakter; Türkçe harfler ASCII'ye çevrilir)
 - gönderim aralığı (10–1440 dakika, 0 = yalnız "Gönder" düğmesiyle)
-- **APRS-IS'e** (iGate çağrısıyla: `TA1XF-10>APZAIG,TCPIP*:;TOPLANTI *211030z4051.00N/03110.20E[Pazar 10:00`) ve/veya **RF'e** (telsizin çağrısıyla, AT V0-37+)
+- **APRS-IS'e** (iGate çağrısıyla: `TA1XF-10>APZAIG,TCPIP*:;TOPLANTI *211030z4051.27N/02638.41E[Pazar 10:00`) ve/veya **RF'e** (telsizin çağrısıyla, AT V0-37+)
 - "Yayında" kutusu
 
 Nesne silinince, kapatılınca ya da adı değişince eski hali "silinmiş nesne" (`_`) olarak bir kez gönderilir ve haritalardan kalkar. Zaman damgası NTP'den alınır; saat alınamadıysa `111111z` gider. Liste kalıcıdır (NVS), fabrika ayarlarıyla silinir. Panel haritasında kendi nesneleri mor etiketle görünür.
 
 İki yol birden açıksa aprs.fi'de nesnenin sahibi iki çağrı arasında gidip gelebilir. iGate ile telsiz aynı çağrıyı kullanıyorsa sorun olmaz.
+
+![Nesneler](docs/img/ayar-nesneler.png)
+
 
 ## Sınırlar
 

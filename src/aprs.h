@@ -24,6 +24,6 @@ struct AprsPos {
 
 bool aprsDecodePos(const Tnc2& p, AprsPos& out);
 bool aprsCallValid(const String& c);        // ör. TA1XF-10 (1-6 + isteğe bağlı -SSID, ya da 9 karaktere kadar)
-String aprsLatStr(double lat);              // "4050.63N"
-String aprsLonStr(double lon);              // "03109.39E"
+String aprsLatStr(double lat);              // "4051.35N"
+String aprsLonStr(double lon);              // "02638.10E"
 String aprsAscii(const String& in);         // Türkçe harfler ASCII'ye, kalan ASCII dışı baytlar atılır
