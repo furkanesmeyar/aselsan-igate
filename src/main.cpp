@@ -32,7 +32,7 @@ void setup() {
   configLoad();
   Leds::begin();
   Store::log(K_SYS, R_INFO, String("ASELSAN iGate ") + IGATE_SURUM + " açıldı");
-  Radio::begin(PIN_RADIO_RX, PIN_RADIO_TX);
+  Radio::begin(cfg.radioRx, cfg.radioTx);
   Radio::onLine(onRfLine);
   AprsIs::onLine(IGate::handleIsLine);
   Net::begin();

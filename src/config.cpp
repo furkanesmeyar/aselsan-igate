@@ -30,6 +30,9 @@ void configLoad() {
   cfg.txMaxKm = prefs.getUShort("txKm", d.txMaxKm);
   cfg.txDirectOnly = prefs.getBool("txDir", d.txDirectOnly);
   cfg.adminPass = prefs.getString("admin", d.adminPass);
+  cfg.mapIs = prefs.getBool("mapIs", d.mapIs);
+  cfg.radioRx = prefs.getChar("rRx", d.radioRx);
+  cfg.radioTx = prefs.getChar("rTx", d.radioTx);
   if (prefs.getBytesLength("ledP") == sizeof cfg.ledPin) {
     prefs.getBytes("ledP", cfg.ledPin, sizeof cfg.ledPin);
     cfg.ledInv = prefs.getUChar("ledI", 0);
@@ -62,6 +65,9 @@ void configSave() {
   prefs.putUShort("txKm", cfg.txMaxKm);
   prefs.putBool("txDir", cfg.txDirectOnly);
   prefs.putString("admin", cfg.adminPass);
+  prefs.putBool("mapIs", cfg.mapIs);
+  prefs.putChar("rRx", cfg.radioRx);
+  prefs.putChar("rTx", cfg.radioTx);
   prefs.putBytes("ledP", cfg.ledPin, sizeof cfg.ledPin);
   prefs.putUChar("ledI", cfg.ledInv);
   prefs.end();

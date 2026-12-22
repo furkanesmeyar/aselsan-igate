@@ -335,6 +335,12 @@ void begin(int rxPin, int txPin) {
   S.begin(9600, SERIAL_8N1, rxPin, txPin);
 }
 
+void setPins(int rxPin, int txPin) {
+  S.end();
+  llen = 0;
+  begin(rxPin, txPin);
+}
+
 void loop() {
   poll();
   txLoop();

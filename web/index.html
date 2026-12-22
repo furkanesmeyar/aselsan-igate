@@ -35,7 +35,7 @@
     <section class="kart">
       <div class="arac">
         <h2 class="sol" style="margin:0">Harita</h2>
-        <label class="yan"><input type="checkbox" id="isGoster"> APRS-IS istasyonları</label>
+        <label class="yan" title="Cihaza kaydedilir; istasyon ekranı (/ekran) da buna uyar"><input type="checkbox" id="isGoster"> APRS-IS istasyonları</label>
         <button id="sigdir">Sığdır</button>
       </div>
       <div id="harita"></div>
@@ -185,6 +185,7 @@ function logCiz(yeni) {
 async function yenile() {
   try {
     const [d, st, lg] = await Promise.all([A.get('/api/durum'), A.get('/api/istasyonlar'), A.get('/api/log?since=' + logSon)]);
+    if (!isAyarAlindi) { $('isGoster').checked = !!d.igate.haritaIs; isAyarAlindi = true; }
     durumCiz(d);
     istasyonCiz(st.k);
     const now = Date.now();
@@ -195,7 +196,16 @@ async function yenile() {
     rozet($('rWifi'), 'bad', 'Cihaza ulaşılamıyor');
   }
 }
-$('tumIst').onchange = $('isGoster').onchange = yenile;
+// APRS-IS istasyonları: ilk açılışta cihazdaki ayar; değişince cihaza kaydedilir (yönetici şifresi sorulabilir)
+let isAyarAlindi = false;
+$('isGoster').onchange = async () => {
+  const acik = $('isGoster').checked;
+  harita.sigdir();
+  yenile();
+  try { await A.post('/api/ayar', { mapIs: acik ? '1' : '0' }); }
+  catch (e) { /* şifre girilmediyse yalnız bu sayfada geçerli */ }
+};
+$('tumIst').onchange = yenile;
 $('sigdir').onclick = () => { harita.sigdir(); yenile(); };
 yenile();
 setInterval(yenile, 3000);

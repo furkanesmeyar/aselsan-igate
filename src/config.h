@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include "pins.h"
 
 // Kalıcı ayarlar (ESP32 NVS / Preferences)
 struct Config {
@@ -29,6 +30,13 @@ struct Config {
   uint16_t txMaxKm = 0;               // alıcı iGate'e en çok bu kadar km uzakta, 0 = sınır yok
   bool txDirectOnly = false;          // alıcı doğrudan (digi'siz) duyulmuş olmalı
   uint16_t rfBeaconMin = 0;           // iGate konumunu telsizden RF'te de gönder, dakika, 0 = kapalı
+
+  // Haritada (panel ve /ekran) APRS-IS'ten gelen istasyonlar da gösterilsin mi (panelden açılır)
+  bool mapIs = false;
+
+  // Telsiz seri hattı (MAX3232 üzerinden). Varsayılan: platformio.ini PIN_RADIO_RX / PIN_RADIO_TX
+  int8_t radioRx = PIN_RADIO_RX;      // ESP32 RX <- telsiz Tx Veri
+  int8_t radioTx = PIN_RADIO_TX;      // ESP32 TX -> telsiz Rx Veri
 
   // Durum LED'leri (leds.h): güç, internet, igate, rx, tx. -1 = yok.
   // Varsayılan: kartın üzerindeki LED RX'i gösterir (kartı LOW ile yanıyorsa ters).

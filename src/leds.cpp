@@ -33,13 +33,18 @@ const char* name(Id id) {
 }
 
 bool pinUsable(int pin, String& why) {
-  if (pin < 0) return true;
-  if (!GPIO_IS_VALID_OUTPUT_GPIO(pin)) {
-    why = "çıkış olamaz";
+  if (!pinOk(pin, true, why)) return false;
+  if (pin >= 0 && (pin == cfg.radioRx || pin == cfg.radioTx)) {
+    why = "telsiz hattında";
     return false;
   }
-  if (pin == PIN_RADIO_RX || pin == PIN_RADIO_TX) {
-    why = "telsiz hattında";
+  return true;
+}
+
+bool pinOk(int pin, bool output, String& why) {
+  if (pin < 0) return true;
+  if (output ? !GPIO_IS_VALID_OUTPUT_GPIO(pin) : !GPIO_IS_VALID_GPIO(pin)) {
+    why = output ? "çıkış olamaz" : "bu kartta yok";
     return false;
   }
   if (pin == PIN_BOOT) {

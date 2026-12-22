@@ -105,3 +105,12 @@ footer.alt { max-width: 1500px; margin: 0 auto; padding: 4px 16px 24px; display:
 .led.yavas i { background: var(--renk); animation: ledYan 1s steps(1) infinite; }
 .led.hizli i { background: var(--renk); animation: ledYan .25s steps(1) infinite; }
 @keyframes ledYan { 50% { background: #3a4150; box-shadow: none; } }
+
+/* Leaflet yüklenemedi (internet yok, ör. kurulum ağı): haritalar yerine not */
+.harita-yok #konumHarita, .harita-yok #nHarita { display: none; }
+.harita-yok #harita { display: flex; align-items: center; justify-content: center; opacity: .6; }
+.harita-yok #harita::after { content: 'Harita için internet bağlantısı gerekli'; }
+
+/* WiFi ağ listesi: açılır liste + düğme yan yana */
+.yanyana { display: flex; gap: 6px; }
+.yanyana select { flex: 1; min-width: 0; }

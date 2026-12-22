@@ -46,14 +46,14 @@ Telsiz opsiyon (15 pin)          MAX3232 modülü (VCC = 3,3 V)        ESP32 Dev
   1  Toprak ──────────────────► [buck GND] ──────────────────────────►  GND
 ```
 
-Karta göre pinler (`platformio.ini`):
+Karta göre varsayılan pinler (`platformio.ini`). Telsiz pinleri sonradan web arayüzünden (**Ayarlar › Telsiz › Bağlantı pinleri**) değiştirilebilir, yeniden derleme gerekmez:
 
 | Kart | Ortam | Telsizden gelen (RX) | Telsize giden (TX) | LED | BOOT |
 |---|---|---|---|---|---|
 | ESP32 DevKit (WROOM / WROVER) | `esp32` | GPIO16 | GPIO17 | GPIO2 | GPIO0 |
 | ESP32-S2 (Lolin S2 mini) | `esp32s2` | GPIO16 | GPIO17 | GPIO15 | GPIO0 |
 | ESP32-S3 DevKitC-1 | `esp32s3` | GPIO16 | GPIO17 | yok | GPIO0 |
-| ESP32-C3 (DevKitM-1, Super Mini) | `esp32c3` | GPIO4 | GPIO5 | GPIO8 | GPIO9 |
+| ESP32-C3 (DevKitM-1, Super Mini) | `esp32c3` | GPIO5 | GPIO6 | GPIO8 | GPIO9 |
 
 ESP32-C6 için Arduino 3.x gerekiyor; şimdilik desteklenmiyor.
 
@@ -116,10 +116,12 @@ TV'ye bağlı bir bilgisayarda, Raspberry Pi'de ya da akıllı TV tarayıcısın
 
 | Adres | Ne yapar |
 |---|---|
-| `/ekran` | Koyu tema, yalnız RF'ten duyulan istasyonlar, son 6 saat |
+| `/ekran` | Koyu tema, son 6 saat. APRS-IS istasyonları paneldeki **APRS-IS istasyonları** kutusuna göre gösterilir |
 | `/ekran?tema=acik` | Açık tema |
-| `/ekran?is=1` | APRS-IS'ten gelen çevre istasyonları da haritada |
+| `/ekran?is=1` / `?is=0` | Paneldeki ayardan bağımsız olarak APRS-IS istasyonlarını hep göster / hiç gösterme |
 | `/ekran?saat=24` | Haritada son 24 saat |
+
+Paneldeki haritanın üstündeki **APRS-IS istasyonları** kutusu cihaza kaydedilir (yönetici şifresi sorulabilir): APRS-IS'ten gelen çevre istasyonları (filtre, ör. `m/30`) panelde ve istasyon ekranında soluk simgeyle görünür.
 
 Haritada iGate'in doğrudan duyduğu istasyonlar yeşil kesikli çizgiyle bağlanır. Böylece kapsama alanı görünür.
 

@@ -25,6 +25,7 @@ const uint8_t F_TR = 0x01, F_DG = 0x02, F_IG = 0x04;
 typedef void (*LineCallback)(const String& line);
 
 void begin(int rxPin, int txPin);
+void setPins(int rxPin, int txPin);   // seri hattı başka pinlerle yeniden kur (ayar değişince)
 void loop();
 void onLine(LineCallback cb);
 

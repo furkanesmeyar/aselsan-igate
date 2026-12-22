@@ -18,7 +18,8 @@ void pulse(Id id, uint16_t ms);
 void test();                   // LED'leri sırayla yakar (~3 s)
 void resetWarning(bool on);    // BOOT basılı: fabrika ayarına gidiliyor
 
-bool pinUsable(int pin, String& why);   // bu kartta LED için kullanılabilir mi
+bool pinUsable(int pin, String& why);   // bu kartta LED için kullanılabilir mi (telsiz pinleri hariç)
+bool pinOk(int pin, bool output, String& why);   // kart düzeyi: flash/USB/BOOT pini değil, çıkış olabilir
 const char* name(Id id);
 
 }  // namespace Leds

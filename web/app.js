@@ -1,6 +1,15 @@
 /* ASELSAN iGate: panel, ekran ve ayar sayfalarının ortak kodu */
 'use strict';
 
+// Leaflet internetten (unpkg) gelir. Kurulum ağında internet yok: L tanımsız kalınca
+// sayfanın geri kalanı (kaydet düğmeleri vb.) çalışsın diye her çağrıyı yutan sahte L.
+// Haritalar gizlenir (style.css: .harita-yok).
+if (typeof window.L === 'undefined') {
+  const sahte = new Proxy(function () {}, { get: () => sahte, apply: () => sahte });
+  window.L = sahte;
+  document.documentElement.classList.add('harita-yok');
+}
+
 const A = (() => {
   const SYM = 'https://cdn.jsdelivr.net/gh/hessu/aprs-symbols@master/png/aprs-symbols-24-';
   // Koyu tema: aynı OSM katmanı CSS süzgeciyle koyulaştırılır (.harita-koyu, style.css)
@@ -109,7 +118,7 @@ const A = (() => {
           if (mk._imza !== imza) { mk.setIcon(ikon(s)); mk._imza = imza; }
         }
         mk.getPopup().setContent(popup(s));
-        if (s.rf) pts.push([s.lat, s.lon]);
+        if (s.rf || ayar.is) pts.push([s.lat, s.lon]);
         // iGate'e doğrudan duyulan RF istasyonları: çizgi
         let ln = lines.get(s.c);
         if (ig && s.rf && s.d && s.yr < 3600) {

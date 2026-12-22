@@ -44,8 +44,17 @@ void sendOk(const char* msg = nullptr) {
   sendJson(j);
 }
 
+// Kurulum kipi: cihaz WiFi'ye bağlı değil, kurulum ağı açık ve istek o ağdan geliyor.
+// Kurulum ağı zaten şifreli; ayrıca yönetici şifresi sorulmaz, çünkü telefonların ve
+// macOS'un kurulum (captive portal) penceresi Basic Auth penceresini gösteremiyor.
+bool setupMode() {
+  return Net::apActive() && WiFi.status() != WL_CONNECTED && server.client().localIP() == WiFi.softAPIP();
+}
+
+bool authOk() { return setupMode() || server.authenticate("admin", cfg.adminPass.c_str()); }
+
 bool auth() {
-  if (server.authenticate("admin", cfg.adminPass.c_str())) return true;
+  if (authOk()) return true;
   server.requestAuthentication(BASIC_AUTH, "ASELSAN iGate", "Yetki gerekli");
   return false;
 }
@@ -143,6 +152,7 @@ void hStatus() {
       .key("sembol").str(String(cfg.symTable) + cfg.symCode)
       .kv("yorum", cfg.comment)
       .kv("aktarma", cfg.gateOn)
+      .kv("haritaIs", cfg.mapIs)
       .kv("beaconDk", (int)cfg.beaconMin)
       .kv("sonBeacon", ageSec(IGate::lastBeaconMs()))
       .endObj();
@@ -232,6 +242,8 @@ void hConfigGet() {
       .kv("txDirectOnly", cfg.txDirectOnly)
       .kv("varsayilanSifre", cfg.adminPass == "aselsan");
   j.kv("kart", IGATE_KART).kv("kartLed", PIN_LED);
+  j.kv("radioRx", (int)cfg.radioRx).kv("radioTx", (int)cfg.radioTx)
+      .kv("radioRxVars", PIN_RADIO_RX).kv("radioTxVars", PIN_RADIO_TX);
   j.key("ledler").arr();
   for (int i = 0; i < Leds::L_COUNT; i++)
     j.obj().kv("ad", Leds::name((Leds::Id)i)).kv("pin", (int)cfg.ledPin[i]).kv("ters", ((cfg.ledInv >> i) & 1) != 0).endObj();
@@ -285,6 +297,7 @@ void hConfigPost() {
   if (server.hasArg("isPort")) n.isPort = (uint16_t)argT("isPort").toInt();
   if (server.hasArg("isFilter")) n.isFilter = argT("isFilter");
   if (server.hasArg("gateOn")) n.gateOn = server.arg("gateOn") == "1";
+  if (server.hasArg("mapIs")) n.mapIs = server.arg("mapIs") == "1";
   if (server.hasArg("txOn")) n.txOn = server.arg("txOn") == "1";
   if (server.hasArg("txHeardMin")) {
     long v = argT("txHeardMin").toInt();
@@ -307,6 +320,19 @@ void hConfigPost() {
     n.adminPass = server.arg("adminPass");
   }
 
+  // Telsiz pinleri (LED'lerden önce: LED denetimi yeni telsiz pinlerine göre yapılır)
+  if (server.hasArg("radioRx") || server.hasArg("radioTx")) {
+    if (server.hasArg("radioRx")) n.radioRx = (int8_t)argT("radioRx").toInt();
+    if (server.hasArg("radioTx")) n.radioTx = (int8_t)argT("radioTx").toInt();
+    String why;
+    if (n.radioRx < 0 || !Leds::pinOk(n.radioRx, false, why))
+      return sendErr(400, "Telsiz RX: GPIO " + String(n.radioRx) + " kullanılamaz" + (why.length() ? " (" + why + ")" : ""));
+    if (n.radioTx < 0 || !Leds::pinOk(n.radioTx, true, why))
+      return sendErr(400, "Telsiz TX: GPIO " + String(n.radioTx) + " kullanılamaz" + (why.length() ? " (" + why + ")" : ""));
+    if (n.radioRx == n.radioTx) return sendErr(400, "Telsiz RX ve TX aynı pin olamaz");
+  }
+  bool radioChanged = n.radioRx != cfg.radioRx || n.radioTx != cfg.radioTx;
+
   bool ledChanged = false;
   for (int i = 0; i < Leds::L_COUNT; i++) {
     String k = "led" + String(i);
@@ -315,7 +341,8 @@ void hConfigPost() {
     String v = argT(k.c_str());
     int pin = v.length() ? v.toInt() : -1;
     String why;
-    if (pin < -1 || !Leds::pinUsable(pin, why))
+    if (pin >= 0 && (pin == n.radioRx || pin == n.radioTx)) why = "telsiz hattında";
+    if (pin < -1 || why.length() || !Leds::pinOk(pin, true, why))
       return sendErr(400, String(Leds::name((Leds::Id)i)) + " LED'i: GPIO " + String(pin) + " kullanılamaz (" + why + ")");
     for (int k2 = 0; k2 < i; k2++)
       if (pin >= 0 && n.ledPin[k2] == pin)
@@ -325,12 +352,23 @@ void hConfigPost() {
     else n.ledInv &= ~(1 << i);
   }
 
+  // Yalnız telsiz pinleri değişti, LED'ler gönderilmedi: kayıtlı LED'ler yeni telsiz pinleriyle çakışmasın
+  if (radioChanged)
+    for (int i = 0; i < Leds::L_COUNT; i++)
+      if (n.ledPin[i] >= 0 && (n.ledPin[i] == n.radioRx || n.ledPin[i] == n.radioTx))
+        return sendErr(400, "GPIO " + String(n.ledPin[i]) + " " + Leds::name((Leds::Id)i) +
+                                " LED'ine verilmiş. Önce LED'ler bölümünden değiştirin.");
+
   bool wifiChanged = n.wifiSsid != cfg.wifiSsid || n.wifiPass != cfg.wifiPass || n.hostname != cfg.hostname;
   bool isChanged = n.call != cfg.call || n.passcode != cfg.passcode || n.isServer != cfg.isServer ||
                    n.isPort != cfg.isPort || n.isFilter != cfg.isFilter;
   cfg = n;
   configSave();
-  if (ledChanged) Leds::apply();
+  if (radioChanged) {
+    Radio::setPins(cfg.radioRx, cfg.radioTx);
+    Store::log(K_SYS, R_INFO, "Telsiz pinleri: RX GPIO " + String(cfg.radioRx) + ", TX GPIO " + String(cfg.radioTx));
+  }
+  if (ledChanged || radioChanged) Leds::apply();
   Store::log(K_SYS, R_INFO, "Ayarlar kaydedildi");
   if (wifiChanged) {
     restartAt = millis() + 1500;
@@ -477,7 +515,7 @@ void hOtaUpload() {
   if (u.status == UPLOAD_FILE_START) {
     otaOk = false;
     otaErr = "";
-    if (!server.authenticate("admin", cfg.adminPass.c_str())) {
+    if (!authOk()) {
       otaErr = "Yetki yok";
       return;
     }
@@ -497,6 +535,45 @@ void hOtaUpload() {
     Update.abort();
     otaErr = "Yükleme yarıda kaldı";
   }
+}
+
+// Çevredeki WiFi ağları. ?yeni=1 ya da sonuç yoksa arka planda tarama başlatır;
+// tarama sürerken {"tarama":true} döner, sayfa birkaç saniye sonra yeniden sorar.
+void hWifiScan() {
+  if (!auth()) return;
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING) {
+    server.send(200, "application/json", "{\"tarama\":true}");
+    return;
+  }
+  if (server.hasArg("yeni") || n < 0) {
+    WiFi.scanDelete();
+    WiFi.scanNetworks(true);
+    server.send(200, "application/json", "{\"tarama\":true}");
+    return;
+  }
+  // Aynı adlı ağlardan en güçlüsü, güçten zayıfa sıralı; gizli ağlar atlanır
+  int idx[40], m = 0;
+  for (int i = 0; i < n && m < 40; i++) {
+    String ss = WiFi.SSID(i);
+    if (!ss.length()) continue;
+    int k = 0;
+    while (k < m && WiFi.SSID(idx[k]) != ss) k++;
+    if (k < m) {
+      if (WiFi.RSSI(i) > WiFi.RSSI(idx[k])) idx[k] = i;
+    } else idx[m++] = i;
+  }
+  for (int a = 1; a < m; a++)
+    for (int b = a; b > 0 && WiFi.RSSI(idx[b]) > WiFi.RSSI(idx[b - 1]); b--) std::swap(idx[b], idx[b - 1]);
+  JsonW j;
+  j.obj().key("aglar").arr();
+  for (int k = 0; k < m; k++) {
+    int i = idx[k];
+    j.obj().kv("ad", WiFi.SSID(i)).kv("rssi", (int)WiFi.RSSI(i)).kv("kanal", (int)WiFi.channel(i))
+        .kv("acik", WiFi.encryptionType(i) == WIFI_AUTH_OPEN).endObj();
+  }
+  j.endArr().endObj();
+  sendJson(j);
 }
 
 void hNotFound() {
@@ -535,6 +612,7 @@ void begin() {
   server.on("/api/nesne/sil", HTTP_POST, hObjectDel);
   server.on("/api/nesne/gonder", HTTP_POST, hObjectSend);
   server.on("/api/led/test", HTTP_POST, hLedTest);
+  server.on("/api/wifi/tara", HTTP_GET, hWifiScan);
   server.on("/api/yeniden", HTTP_POST, hRestart);
   server.on("/api/fabrika", HTTP_POST, hFactory);
   server.on("/api/guncelle", HTTP_POST, hOtaDone, hOtaUpload);

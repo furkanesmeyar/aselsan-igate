@@ -84,6 +84,7 @@ const q = new URLSearchParams(location.search);
 if (q.get('tema') === 'acik') document.documentElement.dataset.tema = 'acik';
 const harita = A.harita($('harita'), { kiosk: true, koyu: q.get('tema') !== 'acik' });
 const ayar = { is: q.get('is') === '1', maxYas: (+q.get('saat') || 6) * 3600 };
+const isUrl = q.has('is');   // adreste ?is=1 / ?is=0 yoksa paneldeki ayara uyulur
 let durum = null, logSon = 0, oncekiler = new Map();
 
 function isik(el, d, alt) { el.className = 'isik ' + d; el.querySelector('span').textContent = alt; }
@@ -118,6 +119,7 @@ function ciz(d, st) {
       A.esc([uz, yol, s.m].filter(Boolean).join(' · ')) + '</div></div><div class="y">' + A.yas(s.yr) + '<small>' + s.rf + ' pkt</small></div></li>';
   }).join('') || '<li><span></span><div class="m">Henüz istasyon duyulmadı.</div><span></span></li>';
   oncekiler = new Map(rf.map(s => [s.c, s.yr]));
+  if (!isUrl && ayar.is !== !!d.igate.haritaIs) { ayar.is = !!d.igate.haritaIs; harita.sigdir(); }
   harita.guncelle(st, d.igate, ayar);
 }
 
