@@ -238,3 +238,5 @@ Telsiz tarafının ayrıntıları ASELSAN_4000 deposunda: `ozel_firmware/ornekle
 ## Lisans ve sorumluluk
 
 Digipeater ve iGate kendiliğinden çalışan istasyonlardır. Yalnız amatör telsiz lisansıyla ve izinli APRS frekansında kullanın.
+
+Yazılım [MIT lisansı](LICENSE) ile dağıtılır: kullanabilir, değiştirebilir ve paylaşabilirsiniz; telif notunu koruyun. Yazılım "olduğu gibi" verilir, hiçbir garanti yoktur.

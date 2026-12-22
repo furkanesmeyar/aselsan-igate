@@ -9,7 +9,7 @@
 namespace IGate {
 namespace {
 
-const char* TOCALL = "APZAIG";          // deneysel yazılım tanıtıcısı
+const char* TOCALL = IGATE_TOCALL;      // platformio.ini [igate] tocall
 const uint32_t DUP_WINDOW_MS = 30000;
 const int DUP_N = 48;
 const uint32_t HEARD_MS = 30UL * 60000;  // gönderenin konumunu takip süresi

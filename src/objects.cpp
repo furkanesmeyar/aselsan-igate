@@ -11,7 +11,7 @@
 namespace Objects {
 namespace {
 
-const char* TOCALL = "APZAIG";
+const char* TOCALL = IGATE_TOCALL;      // platformio.ini [igate] tocall
 const uint32_t BOOT_DELAY_MS = 30000, STAGGER_MS = 15000;
 
 Obj objs[MAX_OBJ];
