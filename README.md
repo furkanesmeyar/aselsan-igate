@@ -17,6 +17,8 @@ RF 144.800 ──► ASELSAN 4021/4025 ──RS232 9600 8N1──► MAX3232 ─
 - **Nesneler:** Toplantı yeri, röle gibi APRS nesnelerini APRS-IS'e ve/veya RF'e yayımlar.
 - **Durum LED'leri:** Güç, internet, iGate, RX ve TX; pinler arayüzden seçilir.
 
+**Tarayıcıdan yükle:** [services.furkanesmeyar.tr/aselsan-igate](https://services.furkanesmeyar.tr/aselsan-igate/). Program kurmadan, Chrome ya da Edge ile kartı USB'den bağlayıp tek tıkla yükleyin (ESP32, S2, S3, C3).
+
 ![Web paneli](docs/img/panel.png)
 
 <sub>Görsellerdeki istasyonlar ve sayılar örnek veridir.</sub>
@@ -72,7 +74,17 @@ ESP32-C6 için Arduino 3.x gerekiyor; şimdilik desteklenmiyor.
 
 ## Yazılımın yüklenmesi
 
-[PlatformIO](https://platformio.org/) ile:
+### Tarayıcıdan (önerilen)
+
+1. Masaüstü **Chrome** ya da **Edge** ile **[web yükleyiciyi](https://services.furkanesmeyar.tr/aselsan-igate/)** açın.
+2. Kartı veri aktarabilen bir USB kablosuyla bağlayın.
+3. Kartı seçin (ya da "Otomatik" bırakın), kanalı seçin (**Kararlı** önerilir) ve **Bağlan ve yükle**'ye basın. Açılan pencereden kartın portunu seçin.
+4. Yükleme bitince kart yeniden başlar ve `ASELSAN-iGate-xxxx` kurulum ağını açar (şifre `aselsan4000`). Bu ağa bağlanıp `http://192.168.4.1` adresinden ayarları yapın.
+
+Kart port listesinde görünmüyorsa: USB sürücüsünü (CP210x / CH340) kurun ya da kartın BOOT düğmesine basılı tutarak USB'ye takın.
+
+### PlatformIO ile (geliştirme)
+
 
 ```bash
 pio run -e esp32 -t upload     # kartınıza göre: esp32, esp32s2, esp32s3, esp32c3
