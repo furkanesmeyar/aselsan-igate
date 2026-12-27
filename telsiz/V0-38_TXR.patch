@@ -1,0 +1,172 @@
+diff --git a/ozel_firmware/ornekler/aprs_tx.inc b/ozel_firmware/ornekler/aprs_tx.inc
+index 2658f89..f2c9e8b 100644
+--- a/ozel_firmware/ornekler/aprs_tx.inc
++++ b/ozel_firmware/ornekler/aprs_tx.inc
+@@ -10,6 +10,14 @@
+ ; Çağrı işareti ve yol dışarıdan verilemez (telsiz hep kendi çağrısıyla gönderir).
+ ; Bilgi alanı en çok AR_CER_N - 2 - TX_BILGI = 115 bayt, yalnız yazdırılabilir ASCII ($20..$7E).
+ ;
++; Ham çerçeve (AT V0-38): TXR:<onaltılık><CR ya da LF>
++; Bütün AX.25 çerçevesi (adresler, denetim, PID, bilgi; FCS hariç) onaltılık rakamlarla verilir
++; (büyük / küçük harf). Telsiz baytları olduğu gibi tampona alır, FCS ekler ve TX: ile aynı yoldan
++; gönderir. Dışarıdaki bir çözücünün (ör. ESP) çözüp telsizin kaçırdığı paketleri telsizin
++; tekrarlaması (digipeater) içindir: yol düzenlemesi (kendi çağrısı + '*', WIDEn-N) gönderende yapılır.
++; En az 16, en çok AR_CER_N - 2 = 138 bayt. Tek sayıda rakam, onaltılık olmayan karakter: TX:HATA.
++; Cevaplar TX: ile aynı (TX:OK / TX:MESGUL / TX:HATA).
++;
+ ; Her TX: satırına seri porttan bir cevap satırı:
+ ;     TX:OK       paket gitti
+ ;     TX:MESGUL   tampon o an doluydu (alma / IG / digi / gönderim): satır alınmadı, tekrar gönderin
+@@ -26,14 +34,18 @@
+ ; Bağlantılar: gps.inc GPS_RX (alma kesmesi) her baytta TX_BAYT'ı, aprs_rx.inc AR_ISLE her turda
+ ; TX_ISLE'yi çağırır.
+ ; RAM: $0132..$0137 (açılıştan sonra hiç erişilmeyen, kaldırılan özelliklerden kalan alan; ram_bos.js;
+-; açılışta NC77 başlangıcı sıfırlar).
++; açılışta NC77 başlangıcı sıfırlar). TXR için $0140..$0142 (aynı biçimde boş; ram_bos.js).
+ 
+ TX_DURUM    .EQU $0132          ; ayrıştırıcı: 0 satır başı, 1 'T', 2 'X', 3 bilgi toplanıyor,
+-                                ; $FF satırın kalanını atla
++                                ; 4 'R' (TXR), 5 onaltılık toplanıyor, $FF satırın kalanını atla
+ TX_I        .EQU $0133          ; 2 bayt: AR_CER'de sıradaki yer
+ TX_CEVAP    .EQU $0135          ; yazılacak cevap: 0 yok, 1 OK, 2 MESGUL, 3 HATA
+ TX_ADIM     .EQU $0136          ; ana döngü: 0 yok, 1 satır hazır (kurulacak), 2 gönderim bekleniyor
+ TX_SUKUN    .EQU $0137          ; kanal boş sayacı (32 ms adım): 0 = RX'te en az ~300 ms susturma kapalı
++TX_UST      .EQU $0140          ; TXR: ilk rakam (üst dört bit, << 4)
++TX_YARIM    .EQU $0141          ; TXR: 1 = baytın ilk rakamı alındı
++TX_HAM      .EQU $0142          ; 1 = tampondaki satır TXR (ham çerçeve): başlık eklenmez
++TX_HAM_EN_AZ .EQU 16            ; 14 adres + denetim + PID
+ TX_BILGI    .EQU 23             ; bilgi alanının yeri: hedef 7 + gönderen 7 + yol 7 + kontrol + PID
+ TX_TOPLA    .EQU 9              ; AR_Y_DURUM: seri satır toplanıyor
+ TX_HAZIR    .EQU 10             ; AR_Y_DURUM: satır tamam, ana döngü kuracak
+@@ -46,7 +58,12 @@ TX_BAYT:
+         CMP   B,#3
+         BCC   TXB_0
+         BEQ   TXB_TOPLA
+-        BRA   TXB_SATIR                 ; $FF: satır sonuna kadar atla
++        CMP   B,#5
++        BNE   TXB_D4
++        JMP   TXB_HEX
++TXB_D4: CMP   B,#4
++        BNE   TXB_SATIR                 ; $FF: satır sonuna kadar atla
++        JMP   TXB_R
+ TXB_HATA:
+         LDM   #3,TX_CEVAP
+         LDM   #0,AR_Y_DURUM             ; tamponu bırak
+@@ -110,9 +127,13 @@ TXB_MESGUL2:
+         BRA   TXB_MESGUL
+ TXB_ATLA2:
+         BRA   TXB_ATLA
+-TXB_2:  CMP   A,#':'                    ; B = 2
++TXB_2:  CMP   A,#'R'                    ; B = 2: "TXR"
++        BNE   TXB_2A
++        LDM   #4,TX_DURUM
++        RTS
++TXB_2A: CMP   A,#':'
+         BNE   TXB_ATLA2
+-        LDA   A,AR_Y_DURUM              ; tampon boş mu
++TXB_AL: LDA   A,AR_Y_DURUM              ; tampon boş mu (B = 2: TX, 4: TXR)
+         BNE   TXB_MESGUL2
+         LDA   A,RADYO_DURUM             ; alıyor mu
+         CMP   A,#4
+@@ -122,11 +143,84 @@ TXB_2:  CMP   A,#':'                    ; B = 2
+         BNE   TXB_MESGUL2
+         LDM   #TX_TOPLA,AR_Y_DURUM      ; tampon bizim
+         LDM   #0,AR_DETAY               ; (aprs_detay.inc: tampondaki çerçeve artık o istasyonun değil)
++        CMP   B,#4
++        BEQ   TXB_ALH
++        LDM   #0,TX_HAM
+         CLM
+         LDM   #TX_BILGI,TX_I
+         SEM
+         LDM   #3,TX_DURUM
+         RTS
++TXB_ALH:
++        LDM   #1,TX_HAM                 ; ham çerçeve: tamponun başından
++        LDM   #0,TX_YARIM
++        CLM
++        LDM   #0,TX_I
++        SEM
++        LDM   #5,TX_DURUM
++        RTS
++
++; "TXR" sonrası ':' bekleniyor (B = 4)
++TXB_R:  CMP   A,#':'
++        BEQ   TXB_AL
++        JMP   TXB_ATLA
++
++; TXR onaltılık rakamları (B = 5)
++TXB_HEX:
++        LDA   B,AR_Y_DURUM              ; tampon hâlâ bizim mi
++        CMP   B,#TX_TOPLA
++        BEQ   TXH_0
++        JMP   TXB_MESGUL
++TXH_0:  CMP   A,#13
++        BEQ   TXH_BITTI
++        CMP   A,#10
++        BEQ   TXH_BITTI
++        CMP   A,#'0'
++        BCC   TXH_HATA
++        CMP   A,#$3A                    ; '9' + 1
++        BCC   TXH_RAKAM
++        AND   A,#$DF                    ; küçük harf -> büyük
++        CMP   A,#'A'
++        BCC   TXH_HATA
++        CMP   A,#$47                    ; 'F' + 1
++        BCS   TXH_HATA
++        SEC
++        SBC   A,#$37                    ; 'A' - 10
++        BRA   TXH_DORT
++TXH_RAKAM:
++        SEC
++        SBC   A,#$30                    ; '0'
++TXH_DORT:                               ; A = 0..15
++        LDA   B,TX_YARIM
++        BNE   TXH_ALT
++        ASL   A
++        ASL   A
++        ASL   A
++        ASL   A
++        STA   A,TX_UST
++        LDM   #1,TX_YARIM
++        RTS
++TXH_ALT:
++        ORA   A,TX_UST
++        LDM   #0,TX_YARIM
++        LDX   TX_I
++        CPX   #AR_CER_N-2               ; FCS'e yer kalmalı
++        BCS   TXH_HATA
++        STA   A,AR_CER,X
++        INX
++        STX   TX_I
++        RTS
++TXH_BITTI:                              ; (A = CR / LF kalmalı: TXB_HATA satır sonunu görsün)
++        LDA   B,TX_YARIM                ; tek sayıda rakam
++        BNE   TXH_HATA
++        LDX   TX_I
++        CPX   #TX_HAM_EN_AZ
++        BCC   TXH_HATA
++        LDM   #TX_HAZIR,AR_Y_DURUM
++        LDM   #1,TX_ADIM
++        JMP   TXB_SIFIR
++TXH_HATA:
++        JMP   TXB_HATA
+ 
+ ; ---------------------------------------------------------------------------------------------
+ ; AR_ISLE'den her turda (M = 1, AR_D = çerçeve): cevabı yaz; hazır satırı pakete çevir, PTT iste;
+@@ -165,6 +259,8 @@ TXI_1:  LDA   A,RADYO_DURUM             ; yalnız almadayken (2..3): durum 1'de
+         BBS   #$20,$023E,TXI_SON        ; kanalda sinyal: boşalmasını bekle
+         LDA   A,TX_SUKUN                ; RX'te ~300 ms kanal boş kalmadı
+         BNE   TXI_SON
++        LDA   A,TX_HAM                  ; TXR: çerçeve hazır, yalnız FCS
++        BNE   TXI_FCS
+         CLM                             ; çağrımız -> AP_AD (EEPROM, AP_F = bu çerçeve)
+         LDA   A,AP_F
+         PHA
+@@ -190,6 +286,7 @@ TXI_3:  LDA   A,>TX_YOL,X
+         INX
+         CPX   #9
+         BNE   TXI_3
++TXI_FCS:
+         CLM
+         LDA   A,TX_I
+         STA   A,AP_UZ

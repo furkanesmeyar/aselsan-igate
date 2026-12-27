@@ -85,7 +85,7 @@ Ayarlar › **Yazılım çözücü** kartında açılıp kapatılır; aynı yerd
 
 ## Telsizin hazırlanması
 
-1. Telsizde yATOLYE **AT V0-35** ya da daha yeni bir yazılım olmalı. RF'e gönderme için **AT V0-37** ve sonrası gerekir.
+1. Telsizde yATOLYE **AT V0-35** ya da daha yeni bir yazılım olmalı. RF'e gönderme için **AT V0-37** ve sonrası, ESP destekli digipeater için **AT V0-38** gerekir ([telsiz/](telsiz/), aşağıya bakın).
 2. Programlama sayfasından (APRS sekmesi) telsizin çağrı işaretini ve konumunu girin.
 3. Menüde **`APRS IG*`** açık olsun (varsayılan olarak açık).
 4. `[m]` dört kez, ardından `[s]` ile **APRS ekranına** girin. Ekranda `APRS AKT` görünür. Telsiz bu ekranda kapatılırsa açılışta da bu ekrana döner.
@@ -272,8 +272,35 @@ Ayarlar › RF'e gönderme › **Uyarı istasyonlarını RF'e aktar**: listedeki
 
 Telsiz tarafının ayrıntıları ASELSAN_4000 deposunda: `ozel_firmware/ornekler/aprs_seri.inc` (seri çıkış), `aprs_ayar.inc` (TR/DG/IG), `aprs_tx.inc` (seri gönderme, PR #1), `disasm/seri_protokol.md` (servis protokolü), `docs/p4000_eeprom.md` (APRS bölümü).
 
+## Telsiz yazılımı AT V0-38 (TXR)
+
+[`telsiz/`](telsiz/) klasöründe ESP destekli digipeater için gereken telsiz yazılımı bulunur. Bu yazılım ASELSAN 4021 / 4025'in (YA4000S) yATOLYE frekans yazılımıdır. [ASELSAN_4000 PR #1](https://github.com/barisdinc/ASELSAN_4000/pull/1)'deki AT V0-37'nin üstüne `TXR:` komutu eklenmiştir:
+
+| Dosya | Ne |
+|---|---|
+| `YA4000S_FREKANS_YATOLYE_V0-38_TXR.bin` | Programlayıcıyla ya da panelden (Ayarlar → Telsiz yazılımı, seri porttan güncelleme) yüklenecek kalıp, 128 KB. sha256 `c57bf506d817700c60d86ecb325bbf3cfc6d75e841b7da09b0de213532dec71b` |
+| `YA4000S_FREKANS_YATOLYE_V0-38_TXR.HEX` | Aynı yazılımın Motorola S-kaydı biçimi. sha256 `8dcc1c602b7b2640a2a8c8a9235c7adbd05bc250b2dbe7bda94257b79e41e217` |
+| `V0-38_TXR.patch` | Kaynak değişikliği (`ozel_firmware/ornekler/aprs_tx.inc`). PR #1'in `seri-tx` dalına `git apply` ile uygulanır |
+
+**`TXR:<onaltılık>` komutu:** FCS'siz ham AX.25 çerçevesi alır (16–138 bayt). Telsiz FCS'yi ekler ve `TX:` ile aynı yoldan gönderir. Cevap olarak `TX:OK`, `TX:MESGUL` ya da `TX:HATA` döner. ESP, telsizin kaçırdığı paketleri bu komutla, gönderenin kendi çağrısı ve telsizin digi kurallarına göre düzenlenmiş yoluyla tekrarlatır. `TX:` ve bunun dışındaki her şey V0-37 ile aynıdır.
+
+**Sınama:** Değişiklik ASELSAN_4000 simülatöründe sınandı. Sonuçlar:
+
+- `TXR` için 34/34 sınama geçti.
+- `TX` için 27/27 sınama geçti.
+- Telsizin digi kurallarıyla ESP'ninki 32/32 durumda aynı sonucu verdi.
+- ESP ve telsiz birlikte uçtan uca sınandı.
+- ESP üzerinden yazma benzetiminde flaş farkı 0 bayt çıktı.
+
+Gerçek telsizde de denendi. Yazılım telsizin ROM'unun değiştirilmiş bir kopyasıdır. ASELSAN_4000 projesinin [BSD 3-Clause lisansına](https://github.com/barisdinc/ASELSAN_4000/blob/master/LICENSE) tabidir, bu deponun MIT lisansı kapsamında değildir.
+
+> **Uyarı:** Telsize yazılım yüklemek, telsizin çalışmamasına ya da ayarlarının kaybolmasına yol açabilir. Yüklemeden önce telsizin EEPROM'unun yedeğini programlama yazılımıyla alın. Yazılımı ve sha256 değerini doğrulayın, yükleme sırasında beslemeyi kesmeyin.
+
 ## Lisans ve sorumluluk
 
-Digipeater ve iGate kendiliğinden çalışan istasyonlardır. Yalnız amatör telsiz lisansıyla ve izinli APRS frekansında kullanın.
+**Bu depodaki yazılımların ve telsiz yazılımının kullanımı, telsize ya da ESP'ye yapılan her türlü yükleme, değişiklik, bağlantı ve lehim işlemi tamamen kullanıcının kendi sorumluluğundadır.** Yazarlar; telsizde, ESP'de ya da başka bir cihazda oluşabilecek arızadan, veri ya da ayar kaybından, garanti kaybından, yanlış yayından ve mevzuata aykırı kullanımdan sorumlu tutulamaz. ASELSAN bu projeyle ilgili değildir ve projeyi desteklemez.
 
-Yazılım [MIT lisansı](LICENSE) ile dağıtılır: kullanabilir, değiştirebilir ve paylaşabilirsiniz; telif notunu koruyun. Yazılım "olduğu gibi" verilir, hiçbir garanti yoktur.
+
+Digipeater ve iGate kendiliğinden çalışan istasyonlardır. Yalnız amatör telsiz lisansıyla ve izinli APRS frekansında kullanın. İstasyonun yaptığı her yayının sorumluluğu, lisans sahibi olarak işletene aittir.
+
+ESP yazılımı [MIT lisansı](LICENSE) ile dağıtılır: kullanabilir, değiştirebilir ve paylaşabilirsiniz; telif notunu koruyun. Yazılım "olduğu gibi" verilir, hiçbir garanti yoktur.
