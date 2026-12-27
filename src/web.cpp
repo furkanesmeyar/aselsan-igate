@@ -12,6 +12,10 @@
 #include "net.h"
 #include "objects.h"
 #include "radio.h"
+#include "radiofw.h"
+#include "audio.h"
+#include "ax25digi.h"
+#include "pins.h"
 #include "store.h"
 #include "web_files.h"
 
@@ -78,6 +82,8 @@ void radioInfoJson(JsonW& j) {
   j.kv("sonBayt", ageSec(Radio::lastByteMs()));
   j.kv("acilis", (unsigned long)Radio::bootFrames());
   j.kv("bozuk", (unsigned long)Radio::badLines());
+  j.kv("tani", Radio::lastDiag());
+  j.kv("taniYas", ageSec(Radio::lastDiagMs()));
   const Radio::TxStats& t = Radio::txStats();
   j.key("tx").obj()
       .kv("destek", (int)Radio::txSupport())
@@ -172,6 +178,27 @@ void hStatus() {
       .kv("rfBeacon", (unsigned long)s.rfBeacons)
       .endObj();
 
+  const Audio::DecStats d = Audio::stats();
+  j.key("cozucu").obj()
+      .kv("var", Audio::supported())
+      .kv("acik", Audio::decoderOn())
+      .kv("cerceve", (unsigned long)d.frames)
+      .kv("bayrak", (unsigned long)d.flags)
+      .kv("fcsHata", (unsigned long)d.badFcs)
+      .kv("duzeltilen", (unsigned long)d.fixed)
+      .kv("aprsDegil", (unsigned long)d.notAprs)
+      .kv("kayip", (unsigned long)d.dropped)
+      .kv("hiz", (unsigned long)d.rate)
+      .kv("seviyeMv", (long)(d.level * 2500L / 4095))
+      .kv("dcd", d.dcd)
+      .kv("son", ageSec(d.lastMs))
+      .kv("telsiz", (unsigned long)s.rxRadio)
+      .kv("esp", (unsigned long)s.rxEsp)
+      .kv("ikisi", (unsigned long)s.rxBoth)
+      .kv("digi", (unsigned long)s.espDigi)
+      .kv("digiAcik", cfg.digiOn)
+      .endObj();
+
   radioInfoJson(j);
   j.endObj();
   sendJson(j);
@@ -209,7 +236,9 @@ void hLog() {
     const LogEntry* e = Store::logAt(i);
     if (!e || e->id <= since) continue;
     j.obj().kv("i", (unsigned long)e->id).kv("y", ageSec(e->ms)).kv("t", (int)e->kind)
-        .kv("r", (int)e->res).kv("x", e->text).endObj();
+        .kv("r", (int)e->res);
+    if (e->via) j.kv("c", (int)e->via);
+    j.kv("x", e->text).endObj();
   }
   j.endArr().endObj();
   sendJson(j);
@@ -237,9 +266,17 @@ void hConfigGet() {
       .kv("gateOn", cfg.gateOn)
       .kv("txOn", cfg.txOn)
       .kv("rfBeaconMin", (int)cfg.rfBeaconMin)
+      .kv("rfFwdCalls", cfg.rfFwdCalls)
+      .kv("rfFwdMin", (int)cfg.rfFwdMin)
       .kv("txHeardMin", (int)cfg.txHeardMin)
       .kv("txMaxKm", (int)cfg.txMaxKm)
       .kv("txDirectOnly", cfg.txDirectOnly)
+      .kv("afskOn", cfg.afskOn)
+      .kv("afskFix", cfg.afskFix)
+      .kv("afskVar", Audio::supported())
+      .kv("digiOn", cfg.digiOn)
+      .kv("digiCall", cfg.digiCall)
+      .kv("telsizCagri", Radio::info().valid ? Radio::info().call : cfg.radioCall)
       .kv("varsayilanSifre", cfg.adminPass == "aselsan");
   j.kv("kart", IGATE_KART).kv("kartLed", PIN_LED);
   j.kv("radioRx", (int)cfg.radioRx).kv("radioTx", (int)cfg.radioTx)
@@ -298,6 +335,16 @@ void hConfigPost() {
   if (server.hasArg("isFilter")) n.isFilter = argT("isFilter");
   if (server.hasArg("gateOn")) n.gateOn = server.arg("gateOn") == "1";
   if (server.hasArg("mapIs")) n.mapIs = server.arg("mapIs") == "1";
+  if (server.hasArg("afskOn")) n.afskOn = server.arg("afskOn") == "1";
+  if (server.hasArg("afskFix")) n.afskFix = server.arg("afskFix") == "1";
+  if (server.hasArg("digiOn")) n.digiOn = server.arg("digiOn") == "1";
+  if (server.hasArg("digiCall")) {
+    String c = argT("digiCall");
+    c.toUpperCase();
+    uint8_t a[7];
+    if (c.length() && !Ax25Digi::encodeCall(c.c_str(), a)) return sendErr(400, "Digi çağrısı geçersiz (ör. TA1XF-10)");
+    n.digiCall = c;
+  }
   if (server.hasArg("txOn")) n.txOn = server.arg("txOn") == "1";
   if (server.hasArg("txHeardMin")) {
     long v = argT("txHeardMin").toInt();
@@ -314,6 +361,15 @@ void hConfigPost() {
     long b = argT("rfBeaconMin").toInt();
     if (b != 0 && b < 10) return sendErr(400, "RF beacon aralığı en az 10 dakika (0 = kapalı)");
     n.rfBeaconMin = (uint16_t)constrain(b, 0L, 1440L);
+  }
+  if (server.hasArg("rfFwdCalls")) {
+    String err;
+    if (!IGate::fwdListNormalize(argT("rfFwdCalls"), n.rfFwdCalls, err)) return sendErr(400, err);
+  }
+  if (server.hasArg("rfFwdMin")) {
+    long v = argT("rfFwdMin").toInt();
+    if (v < 1 || v > 1440) return sendErr(400, "Tekrar aralığı 1-1440 dakika olmalı");
+    n.rfFwdMin = (uint16_t)v;
   }
   if (server.hasArg("adminPass") && server.arg("adminPass").length()) {
     if (server.arg("adminPass").length() < 6) return sendErr(400, "Yönetici şifresi en az 6 karakter");
@@ -361,9 +417,11 @@ void hConfigPost() {
 
   bool wifiChanged = n.wifiSsid != cfg.wifiSsid || n.wifiPass != cfg.wifiPass || n.hostname != cfg.hostname;
   bool isChanged = n.call != cfg.call || n.passcode != cfg.passcode || n.isServer != cfg.isServer ||
-                   n.isPort != cfg.isPort || n.isFilter != cfg.isFilter;
+                   n.isPort != cfg.isPort || n.isFilter != cfg.isFilter || n.rfFwdCalls != cfg.rfFwdCalls;
   cfg = n;
   configSave();
+  Audio::setDecoder(cfg.afskOn);
+  Audio::setFixBits(cfg.afskFix);
   if (radioChanged) {
     Radio::setPins(cfg.radioRx, cfg.radioTx);
     Store::log(K_SYS, R_INFO, "Telsiz pinleri: RX GPIO " + String(cfg.radioRx) + ", TX GPIO " + String(cfg.radioTx));
@@ -383,6 +441,10 @@ void hRadioRead() {
   if (!auth()) return;
   String err;
   if (!Radio::readInfo(err)) return sendErr(502, err);
+  if (Radio::info().valid && Radio::info().call != cfg.radioCall) {
+    cfg.radioCall = Radio::info().call;   // ESP yeniden başlayınca da digi bu çağrıyı kullansın
+    configSave();
+  }
   JsonW j;
   j.obj().kv("ok", true);
   radioInfoJson(j);
@@ -489,15 +551,210 @@ void hLedTest() {
 
 void hRestart() {
   if (!auth()) return;
+  if (Radio::fwActive()) return sendErr(409, "Telsiz yazılımı yükleniyor: bitmesini bekleyin");
   restartAt = millis() + 1000;
   sendOk("Yeniden başlıyor.");
 }
 
 void hFactory() {
   if (!auth()) return;
+  if (Radio::fwActive()) return sendErr(409, "Telsiz yazılımı yükleniyor: bitmesini bekleyin");
   configFactoryReset();
   restartAt = millis() + 1000;
   sendOk("Fabrika ayarlarına dönüldü, yeniden başlıyor.");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Telsiz yazılımı (RadioFw): dosya yükle, denetle, telsize yaz
+const char* fwPhaseName(uint8_t p) {
+  switch (p) {
+    case Radio::FW_CONNECT: return "bağlanıyor";
+    case Radio::FW_ERASE: return "siliniyor";
+    case Radio::FW_WRITE: return "yazılıyor";
+    case Radio::FW_VERIFY: return "doğrulanıyor";
+    case Radio::FW_RESET: return "yeniden başlatılıyor";
+    case Radio::FW_CHECK: return "açılış bekleniyor";
+    case Radio::FW_DONE: return "tamam";
+    case Radio::FW_FAIL: return "hata";
+    default: return "boşta";
+  }
+}
+
+void fwJson(JsonW& j) {
+  const RadioFw::Check& c = RadioFw::check();
+  const Radio::FwStatus& s = Radio::fwStatus();
+  j.key("dosya").obj()
+      .kv("var", c.present)
+      .kv("ok", c.ok)
+      .kv("hata", c.error)
+      .kv("ad", c.name)
+      .kv("surum", c.version)
+      .kv("tarih", c.date)
+      .kv("metin", c.text)
+      .kv("blok", (unsigned long)c.blocks)
+      .kv("toplamDuzelt", c.sumFixed)
+      .endObj();
+  uint32_t end = s.endMs ? s.endMs : millis();
+  j.key("yukleme").obj()
+      .kv("etkin", Radio::fwActive())
+      .kv("asama", (int)s.phase)
+      .kv("asamaAd", fwPhaseName(s.phase))
+      .kv("deneme", (int)s.attempt)
+      .kv("tamam", (unsigned long)s.done)
+      .kv("toplam", (unsigned long)s.total)
+      .kv("silindi", (bool)s.erased)
+      .kv("mesaj", s.msg)
+      .kv("sure", s.startMs ? (long)((end - s.startMs) / 1000) : -1L)
+      .endObj();
+}
+
+void hFwGet() {
+  if (!auth()) return;
+  JsonW j;
+  j.obj();
+  fwJson(j);
+  j.endObj();
+  sendJson(j);
+}
+
+String fwErr;
+bool fwUpOk = false;
+
+void hFwUpload() {
+  HTTPUpload& u = server.upload();
+  if (u.status == UPLOAD_FILE_START) {
+    fwUpOk = false;
+    fwErr = "";
+    if (!authOk()) {
+      fwErr = "Yetki yok";
+      return;
+    }
+    RadioFw::uploadStart(u.filename, fwErr);
+  } else if (u.status == UPLOAD_FILE_WRITE) {
+    if (fwErr.length()) return;
+    RadioFw::uploadChunk(u.buf, u.currentSize, fwErr);
+  } else if (u.status == UPLOAD_FILE_END) {
+    if (fwErr.length()) {
+      RadioFw::uploadAbort();
+      return;
+    }
+    fwUpOk = RadioFw::uploadFinish(fwErr);
+    if (fwUpOk) {
+      const RadioFw::Check& c = RadioFw::check();
+      Store::log(K_SYS, R_INFO, "Telsiz yazılım dosyası alındı: " + c.name + " · " + c.version + " " + c.date + " · " +
+                                    String(c.blocks) + " blok" + (c.sumFixed ? " · ROM toplamı düzeltilecek" : ""));
+    }
+  } else if (u.status == UPLOAD_FILE_ABORTED) {
+    RadioFw::uploadAbort();
+    fwErr = "Yükleme yarıda kaldı";
+  }
+}
+
+void hFwUploadDone() {
+  if (!auth()) return;
+  if (!fwUpOk) return sendErr(400, fwErr.length() ? fwErr : String("Dosya alınamadı"));
+  JsonW j;
+  j.obj().kv("ok", true);
+  fwJson(j);
+  j.endObj();
+  sendJson(j);
+}
+
+void hFwWrite() {
+  if (!auth()) return;
+  if (server.arg("onay") != "EVET") return sendErr(400, "Onay gerekli");
+  String err;
+  if (!RadioFw::startWrite(err)) return sendErr(409, err);
+  sendOk("Telsize yazılıyor. Bitene kadar telsizi ve ESP'yi KAPATMAYIN.");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Telsiz ses girişi (opsiyon bacak 4 -> GPIO PIN_AUDIO, bacak 10 -> PIN_SQL): seviye ve WAV kaydı
+void hAudioLevel() {
+  if (!auth()) return;
+  if (Radio::fwActive()) return sendErr(409, "Telsiz yazılımı yükleniyor");
+  String err;
+  if (!Audio::start(err)) return sendErr(503, err);
+  static uint16_t b[512];
+  uint32_t n = 0, mn = 4095, mx = 0, sqlOpenN = 0, chunks = 0;
+  double sum = 0, sum2 = 0;
+  uint32_t t0 = millis();
+  Audio::read(b, 512, 200);                        // ilk tampon (oturma)
+  while (millis() - t0 < 700) {
+    size_t k = Audio::read(b, 512, 100);
+    for (size_t i = 0; i < k; i++) {
+      uint32_t v = b[i];
+      mn = min(mn, v);
+      mx = max(mx, v);
+      sum += v;
+      sum2 += (double)v * v;
+    }
+    n += k;
+    chunks++;
+    sqlOpenN += Audio::sqlOpen();
+  }
+  Audio::stop();
+  double mean = n ? sum / n : 0, rms = n ? sqrt(max(0.0, sum2 / n - mean * mean)) : 0;
+  const double mv = 2500.0 / 4095.0;               // 11 dB zayıflatma, ~0..2,5 V
+  JsonW j;
+  j.obj()
+      .kv("ok", true)
+      .kv("pin", (int)PIN_AUDIO)
+      .kv("sqlPin", (int)PIN_SQL)
+      .kv("ornek", (unsigned long)n)
+      .kv("hiz", (unsigned long)(n * 1000UL / 700))
+      .kv("ortalamaMv", mean * mv, 0)
+      .kv("minMv", mn * mv, 0)
+      .kv("maxMv", mx * mv, 0)
+      .kv("rmsMv", rms * mv, 1)
+      .kv("kirpma", mn < 40 || mx > 4055)
+      .kv("susturmaPin", Audio::sqlRaw())
+      .kv("susturmaAcik", chunks ? (int)(100 * sqlOpenN / chunks) : 0)
+      .endObj();
+  sendJson(j);
+}
+
+// WAV (stereo, 16 bit, Audio::RATE): sol = ses (ham - ortalama) x 16, sağ = susturma (açık +12000 / kapalı -12000)
+void hAudioWav() {
+  if (!auth()) return;
+  if (Radio::fwActive()) return sendErr(409, "Telsiz yazılımı yükleniyor");
+  int sn = server.hasArg("sn") ? server.arg("sn").toInt() : 10;
+  sn = constrain(sn, 1, 60);
+  String err;
+  if (!Audio::start(err)) return sendErr(503, err);
+  const uint32_t frames = Audio::RATE * sn, dataLen = frames * 4;
+  uint8_t h[44];
+  auto u32 = [&](int o, uint32_t v) { h[o] = v; h[o + 1] = v >> 8; h[o + 2] = v >> 16; h[o + 3] = v >> 24; };
+  auto u16 = [&](int o, uint16_t v) { h[o] = v; h[o + 1] = v >> 8; };
+  memcpy(h, "RIFF", 4); u32(4, 36 + dataLen); memcpy(h + 8, "WAVEfmt ", 8); u32(16, 16); u16(20, 1); u16(22, 2);
+  u32(24, Audio::RATE); u32(28, Audio::RATE * 4); u16(32, 4); u16(34, 16); memcpy(h + 36, "data", 4); u32(40, dataLen);
+  static uint16_t b[256];
+  static int16_t o[512];
+  // ortalamayı (1,65 V civarı) önce ölç
+  Audio::read(b, 256, 200);
+  uint32_t s0 = 0;
+  size_t k0 = Audio::read(b, 256, 200);
+  for (size_t i = 0; i < k0; i++) s0 += b[i];
+  int32_t mid = k0 ? s0 / k0 : 2048;
+  server.sendHeader("Content-Disposition", "attachment; filename=\"telsiz_ses_" + String(millis() / 1000) + ".wav\"");
+  server.setContentLength(44 + dataLen);
+  server.send(200, "audio/wav", "");
+  server.sendContent((const char*)h, 44);
+  uint32_t sent = 0;
+  while (sent < frames) {
+    size_t k = Audio::read(b, min((uint32_t)256, frames - sent), 500);
+    if (!k) break;
+    int16_t q = Audio::sqlOpen() ? 12000 : (Audio::sqlRaw() < 0 ? 0 : -12000);
+    for (size_t i = 0; i < k; i++) {
+      int32_t v = ((int32_t)b[i] - mid) * 16;
+      o[2 * i] = (int16_t)constrain(v, -32768, 32767);
+      o[2 * i + 1] = q;
+    }
+    server.sendContent((const char*)o, k * 4);
+    sent += k;
+    if (!server.client().connected()) break;
+  }
+  Audio::stop();
 }
 
 void hOtaDone() {
@@ -517,6 +774,10 @@ void hOtaUpload() {
     otaErr = "";
     if (!authOk()) {
       otaErr = "Yetki yok";
+      return;
+    }
+    if (Radio::fwActive()) {
+      otaErr = "Telsiz yazılımı yükleniyor: bitmesini bekleyin";
       return;
     }
     if (!Update.begin(UPDATE_SIZE_UNKNOWN)) otaErr = Update.errorString();
@@ -616,6 +877,11 @@ void begin() {
   server.on("/api/yeniden", HTTP_POST, hRestart);
   server.on("/api/fabrika", HTTP_POST, hFactory);
   server.on("/api/guncelle", HTTP_POST, hOtaDone, hOtaUpload);
+  server.on("/api/telsiz/yazilim", HTTP_GET, hFwGet);
+  server.on("/api/ses", HTTP_GET, hAudioLevel);
+  server.on("/api/ses/kayit.wav", HTTP_GET, hAudioWav);
+  server.on("/api/telsiz/yazilim", HTTP_POST, hFwUploadDone, hFwUpload);
+  server.on("/api/telsiz/yazilim/yaz", HTTP_POST, hFwWrite);
   server.onNotFound(hNotFound);
   server.begin();
 }

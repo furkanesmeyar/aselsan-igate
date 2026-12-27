@@ -26,11 +26,18 @@ void configLoad() {
   cfg.gateOn = prefs.getBool("gate", d.gateOn);
   cfg.txOn = prefs.getBool("txOn", d.txOn);
   cfg.rfBeaconMin = prefs.getUShort("rfBcn", d.rfBeaconMin);
+  cfg.rfFwdCalls = prefs.getString("fwdC", d.rfFwdCalls);
+  cfg.rfFwdMin = prefs.getUShort("fwdM", d.rfFwdMin);
   cfg.txHeardMin = prefs.getUShort("txMin", d.txHeardMin);
   cfg.txMaxKm = prefs.getUShort("txKm", d.txMaxKm);
   cfg.txDirectOnly = prefs.getBool("txDir", d.txDirectOnly);
   cfg.adminPass = prefs.getString("admin", d.adminPass);
   cfg.mapIs = prefs.getBool("mapIs", d.mapIs);
+  cfg.afskOn = prefs.getBool("afsk", d.afskOn);
+  cfg.afskFix = prefs.getBool("afskF", d.afskFix);
+  cfg.digiOn = prefs.getBool("digi", d.digiOn);
+  cfg.digiCall = prefs.getString("digiC", d.digiCall);
+  cfg.radioCall = prefs.getString("rCall", d.radioCall);
   cfg.radioRx = prefs.getChar("rRx", d.radioRx);
   cfg.radioTx = prefs.getChar("rTx", d.radioTx);
   if (prefs.getBytesLength("ledP") == sizeof cfg.ledPin) {
@@ -61,11 +68,18 @@ void configSave() {
   prefs.putBool("gate", cfg.gateOn);
   prefs.putBool("txOn", cfg.txOn);
   prefs.putUShort("rfBcn", cfg.rfBeaconMin);
+  prefs.putString("fwdC", cfg.rfFwdCalls);
+  prefs.putUShort("fwdM", cfg.rfFwdMin);
   prefs.putUShort("txMin", cfg.txHeardMin);
   prefs.putUShort("txKm", cfg.txMaxKm);
   prefs.putBool("txDir", cfg.txDirectOnly);
   prefs.putString("admin", cfg.adminPass);
   prefs.putBool("mapIs", cfg.mapIs);
+  prefs.putBool("afsk", cfg.afskOn);
+  prefs.putBool("afskF", cfg.afskFix);
+  prefs.putBool("digi", cfg.digiOn);
+  prefs.putString("digiC", cfg.digiCall);
+  prefs.putString("rCall", cfg.radioCall);
   prefs.putChar("rRx", cfg.radioRx);
   prefs.putChar("rTx", cfg.radioTx);
   prefs.putBytes("ledP", cfg.ledPin, sizeof cfg.ledPin);

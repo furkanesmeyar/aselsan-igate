@@ -75,6 +75,48 @@
   </section>
 
   <section class="kart">
+    <h2>Telsiz yazılımı (seri porttan güncelleme)</h2>
+    <p class="not">Telsizin kendi seri yükleyicisiyle, telsizi sökmeden yeni yazılım yükler: dosya önce ESP'ye alınıp denetlenir (reset vektörü, telsizin seri yükleyicisi, ROM sağlama toplamı), sonra telsize yazılır, geri okunup doğrulanır ve telsiz yeni yazılımla açılır. Yaklaşık 6 dakika sürer; o sırada iGate çalışmaz.</p>
+    <p class="not"><b>Dikkat:</b> telsiz yazmaya başlarken flash'ın tamamını siler. Yükleme sürerken <b>telsizin gücünü kesmeyin</b>. ESP yeniden başlarsa ya da bağlantı koparsa telsiz açık kaldığı sürece yükleyicide bekler; <b>Telsize yaz</b> ile baştan başlatılabilir. Telsizin gücü kesilirse flash harici programlayıcıyla yazılmalıdır.</p>
+    <form class="ayar" id="fTy">
+      <label>Yazılım dosyası (.bin, adres 0'dan; ya da S-record .HEX)<input type="file" name="dosya" accept=".bin,.hex,.HEX,.s19,.s28,.srec" required></label>
+      <div class="arac"><button type="submit">ESP'ye al ve denetle</button><span class="mesaj"></span></div>
+    </form>
+    <p id="tyDosya" class="not"></p>
+    <div class="arac"><button id="tyYaz" class="tehlike" disabled>Telsize yaz</button><span class="mesaj" id="tyMesaj"></span></div>
+    <progress id="tyIlerleme" max="1" value="0" style="width:100%;display:none;margin-top:8px"></progress>
+    <p id="tyDurum" class="not"></p>
+  </section>
+
+  <section class="kart">
+    <h2>Yazılım çözücü (ESP'de AFSK)</h2>
+    <p class="not">Telsizin ses çıkışı ESP'ye bağlıysa ESP paketleri kendisi de çözer ve telsizin çözdükleriyle birlikte APRS-IS'e aktarır. Aynı paketi ikisi de çözerse bir kez aktarılır. Telsizin kendi çözücüsünün kaçırdığı paketler (ör. bazı cihazların sinyali) böylece yakalanır. Gönderme yine telsizdedir.</p>
+    <form class="ayar" id="fAfsk">
+      <label class="yan"><input type="checkbox" name="afskOn"> Yazılım çözücü açık</label>
+      <label class="yan"><input type="checkbox" name="afskFix"> Bit düzeltme: CRC'si tutmayan zayıf paketi tek ton hatasını düzelterek kurtarmayı dene (~1 dB kazanç; çok seyrek de olsa bozuk paket geçirebilir)</label>
+      <label class="yan"><input type="checkbox" name="digiOn"> ESP destekli digipeater: telsizin çözemediği paketleri telsiz tekrarlasın</label>
+      <div class="alanlar">
+        <label>Digi çağrısı (boş = telsizin çağrısı)<input name="digiCall" autocapitalize="characters"></label>
+      </div>
+      <p class="not">Telsiz yazılımı <b>AT V0-38</b> (TXR komutu) gerekir. ESP'nin çözdüğü paketi 2 saniye bekletir; telsiz aynı paketi kendisi çözdüyse (seri porttan verdiyse) bırakır, çünkü telsizin DG'si onu zaten tekrarlar. Çözemediyse telsizin digi kurallarıyla (WIDE1-1, WIDE2-N; kendi paketi, yolda zaten tekrarlanmış, son 30 s'de tekrarlanmış olanlar hariç) yolu düzenleyip telsize verir; paket gönderenin kendi çağrısıyla, <code>ÇAĞRI*</code> yoluyla çıkar. İnternet gerekmez. Telsizde <b>APRS DG ve APRS IG açık</b> olmalı (IG kapalıysa ESP telsizin paketi çözdüğünü göremez, paket iki kez tekrarlanabilir). Yola yazılan çağrı telsizinkiyle aynı olmalı: boş bırakırsanız Telsiz bölümündeki “Telsizden oku” ile okunan çağrı kullanılır.</p>
+      <div class="arac"><button class="ana" type="submit">Kaydet</button><span class="mesaj"></span></div>
+    </form>
+    <p class="not" id="afskDurum"></p>
+  </section>
+
+  <section class="kart">
+    <h2>Telsiz ses girişi (tanı)</h2>
+    <p class="not">Telsizin opsiyon konektöründeki ses çıkışı (bacak 4, 770 mVrms, susturmadan önce) ve susturma bilgisi (bacak 10) ESP'ye bağlıysa: seviyeyi ölçer, kısa bir kayıt alır. Ses: 100 nF + seri 10 kΩ, ADC pininde 3,3 V ve GND'ye 10 kΩ + 10 kΩ (1,65 V'a oturtma). Doğrudan bağlamayın.</p>
+    <div class="arac"><button id="sesOlc">Seviyeyi ölç</button><span class="mesaj" id="sesMesaj"></span></div>
+    <p class="not" id="sesSonuc"></p>
+    <div class="arac">
+      <label style="margin:0">Süre (s) <input id="sesSure" type="number" min="1" max="60" value="15" style="width:70px"></label>
+      <button id="sesKayit">Kaydet ve indir (WAV)</button>
+    </div>
+    <p class="not">Kayıt sürerken panel ve telsizin satırları bekler (en çok 60 s); yazılım çözücü çalışmaya devam eder. WAV: sol kanal ses, sağ kanal susturma (yukarı = açık). Kaydı alırken paketleri gönderin.</p>
+  </section>
+
+  <section class="kart">
     <h2>RF'e gönderme (telsiz yATOLYE AT V0-37 ve sonrası)</h2>
     <p class="not">Yeni telsiz yazılımı seri porttan gelen <code>TX:</code> satırlarını kendi çağrı işaretiyle <code>APIZCI,WIDE2-1</code> yoluyla 144,800'de gönderir. Eski yazılımda bu ayarların etkisi yoktur; panelde “cevap yok” görünür. Telsiz yalnız APRS ekranındayken gönderir.</p>
     <form class="ayar" id="fTx">
@@ -85,6 +127,12 @@
       </div>
       <label class="yan"><input type="checkbox" name="txDirectOnly"> Yalnız doğrudan duyulan alıcılar (digi üzerinden gelenler hariç)</label>
       <p class="not">Uzaklık, alıcının bilinen son konumu ile iGate konumu arasında ölçülür. Konumu bilinmeyen alıcı RF'te duyulduğu için yakın sayılır. Uzaklık ya da digi yüzünden aktarılmayan mesajlar günlükte nedeniyle görünür. Yalnız mesajlar aktarılır, gönderen RF'te duyuluyorsa aktarılmaz; mesajı aktarılan gönderenin bir sonraki konumu da bir kez aktarılır. En çok 6 paket art arda, sonra 10 saniyede bir. Paket 115 karaktere sığmalı ve Türkçe harf içermemeli. Bu ayar açıkken iGate sembolü olarak <code>I&amp;</code> seçin.</p>
+      <h3 style="margin:12px 0 4px">Uyarı istasyonlarını RF'e aktar</h3>
+      <div class="alanlar">
+        <label>Çağrılar (virgülle, en çok 10; ör. YM2UDM)<input name="rfFwdCalls" placeholder="YM2UDM" autocapitalize="characters"></label>
+        <label>Aynı paket en erken kaç dakikada bir (1-1440)<input name="rfFwdMin" type="number" min="1" max="1440"></label>
+      </div>
+      <p class="not">Bu istasyonların APRS-IS'teki <b>her paketi</b> (deprem / fırtına uyarısı nesneleri, bültenler, konum, hava durumu) uzakta olsalar da RF'e aktarılır. Yukarıdaki mesaj aktarımı kapalı olsa da çalışır. SSID'siz yazılan çağrı tüm SSID'leri kapsar (YM2UDM = YM2UDM-*). APRS-IS filtresine kendiliğinden eklenir. APRS-IS'te birkaç dakikada bir tekrarlanan aynı paket bu süre dolmadan yeniden gönderilmez; içeriği değişen paket hemen gider. Türkçe harfler ASCII'ye çevrilir, 115 karakteri aşan paketin sonu kesilir. Hız sınırı mesajlarla ortaktır. Gönderen RF'te zaten duyuluyorsa aktarılmaz.</p>
       <div class="alanlar">
         <label>RF beacon aralığı (dakika, 0 = kapalı)<input name="rfBeaconMin" type="number" min="0" max="1440"></label>
       </div>
@@ -279,8 +327,10 @@ async function yukle() {
   k.call.value = ayar.call; k.passcode.value = ayar.passcode >= 0 ? ayar.passcode : '';
   k.beaconMin.value = ayar.beaconMin; k.lat.value = ayar.lat || ''; k.lon.value = ayar.lon || '';
   k.symTable.value = ayar.symTable; k.symCode.value = ayar.symCode; k.comment.value = ayar.comment; k.gateOn.checked = ayar.gateOn;
+  { const a = $('fAfsk').elements; a.afskOn.checked = ayar.afskOn; a.afskOn.disabled = !ayar.afskVar; a.afskFix.checked = ayar.afskFix; a.afskFix.disabled = !ayar.afskVar; a.digiOn.checked = ayar.digiOn; a.digiOn.disabled = !ayar.afskVar;
+    a.digiCall.value = ayar.digiCall || ''; a.digiCall.placeholder = ayar.telsizCagri ? 'telsizden: ' + ayar.telsizCagri : 'telsizden okunmadı'; }
   const t = $('fTx').elements; t.txOn.checked = ayar.txOn; t.rfBeaconMin.value = ayar.rfBeaconMin;
-  t.txMaxKm.value = ayar.txMaxKm; t.txHeardMin.value = ayar.txHeardMin; t.txDirectOnly.checked = ayar.txDirectOnly;
+  t.rfFwdCalls.value = ayar.rfFwdCalls || ''; t.rfFwdMin.value = ayar.rfFwdMin; t.txMaxKm.value = ayar.txMaxKm; t.txHeardMin.value = ayar.txHeardMin; t.txDirectOnly.checked = ayar.txDirectOnly;
   const i = $('fIs').elements; i.isServer.value = ayar.isServer; i.isPort.value = ayar.isPort; i.isFilter.value = ayar.isFilter;
   const pf = $('fPin').elements; pf.radioRx.value = ayar.radioRx; pf.radioTx.value = ayar.radioTx;
   $('pinNot').innerHTML = 'Telsiz MAX3232 üzerinden bağlanır, 9600 baud. Bu kartın (' + A.esc(ayar.kart) + ') varsayılanı: RX GPIO ' +
@@ -341,7 +391,8 @@ $('pinVars').onclick = () => {
   mesaj($('fPin').querySelector('.mesaj'), true, 'Varsayılan yazıldı. Pinleri kaydet ile onaylayın.');
 };
 gonderici('fIs', ['isServer', 'isPort', 'isFilter']);
-gonderici('fTx', ['txOn', 'txMaxKm', 'txHeardMin', 'txDirectOnly', 'rfBeaconMin']);
+gonderici('fAfsk', ['afskOn', 'afskFix', 'digiOn', 'digiCall'], afskYenile);
+gonderici('fTx', ['txOn', 'txMaxKm', 'txHeardMin', 'txDirectOnly', 'rfFwdCalls', 'rfFwdMin', 'rfBeaconMin']);
 $('fDeneme').onsubmit = async ev => {
   ev.preventDefault();
   const f = $('fDeneme'), m = f.querySelector('.mesaj'), btn = f.querySelector('button[type=submit]');
@@ -531,6 +582,80 @@ $('fOta').onsubmit = async ev => {
   try { const r = await A.post('/api/guncelle', fd); mesaj(m, true, r.mesaj); setTimeout(() => location.href = '/', 12000); }
   catch (e) { mesaj(m, false, e.message); }
 };
+// Telsiz yazılımı
+let tyZaman = null;
+function tyGoster(d) {
+  const f = d.dosya, y = d.yukleme;
+  const el = $('tyDosya');
+  if (!f.var) el.innerHTML = 'ESP\'de telsiz yazılım dosyası yok.';
+  else if (!f.ok) el.innerHTML = '<span class="etiket bad">Dosya kullanılamaz: ' + A.esc(f.hata) + '</span>';
+  else el.innerHTML = '<b>' + A.esc(f.surum) + '</b> · ' + A.esc(f.tarih) + ' · ' + f.blok + ' blok' + (f.ad ? ' · ' + A.esc(f.ad) : '') +
+    (f.metin ? '<br>' + A.esc(f.metin) : '') + (f.toplamDuzelt ? '<br>ROM sağlama toplamı tutmuyor: yazarken düzeltilecek (yoksa telsiz "ERR FLSH" verirdi).' : '');
+  $('tyYaz').disabled = !f.ok || y.etkin;
+  const pr = $('tyIlerleme'), du = $('tyDurum');
+  if (y.asama === 0) { pr.style.display = 'none'; du.innerHTML = ''; }
+  else {
+    pr.style.display = '';
+    pr.value = y.toplam ? y.tamam / y.toplam : 0;
+    const yuzde = y.toplam ? Math.floor(100 * y.tamam / y.toplam) + '%' : '';
+    let t = '<b>' + A.esc(y.asamaAd) + '</b>' + (y.etkin && yuzde ? ' · ' + yuzde : '') + (y.deneme > 1 ? ' · deneme ' + y.deneme + '/3' : '') +
+      (y.sure >= 0 ? ' · ' + A.yas(y.sure) : '') + '<br>' + A.esc(y.mesaj);
+    if (y.asama === 8 && y.silindi) t += '<br><span class="etiket bad"><b>Telsizi KAPATMAYIN.</b> Telsiz yükleyicide bekliyor: kabloyu kontrol edip <b>Telsize yaz</b> ile yeniden başlatın.</span>';
+    if (y.etkin) t += '<br><span class="etiket warn">Yükleme sürüyor: telsizin ve ESP\'nin gücünü kesmeyin.</span>';
+    du.innerHTML = t;
+  }
+  clearTimeout(tyZaman);
+  if (y.etkin) tyZaman = setTimeout(tyYenile, 2000);
+}
+async function tyYenile() { try { tyGoster(await A.get('/api/telsiz/yazilim')); } catch (e) { clearTimeout(tyZaman); tyZaman = setTimeout(tyYenile, 4000); } }
+$('fTy').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = $('fTy'), m = f.querySelector('.mesaj'), fd = new FormData();
+  fd.append('dosya', f.elements.dosya.files[0]);
+  mesaj(m, true, 'ESP\'ye yükleniyor…');
+  try { const r = await A.post('/api/telsiz/yazilim', fd); mesaj(m, true, 'Dosya alındı ve denetlendi.'); tyGoster(r); }
+  catch (e) { mesaj(m, false, e.message); tyYenile(); }
+};
+$('tyYaz').onclick = async () => {
+  if (!confirm('Telsizin yazılımı değiştirilecek. Telsiz flash\'ı silip yeniden yazacak (~6 dk).\n\nYükleme bitene kadar telsizin gücünü KESMEYİN.\n\nTelsiz açık ve ESP\'ye bağlı mı? Devam edilsin mi?')) return;
+  try { mesaj($('tyMesaj'), true, (await A.post('/api/telsiz/yazilim/yaz', { onay: 'EVET' })).mesaj); tyYenile(); }
+  catch (e) { mesaj($('tyMesaj'), false, e.message); }
+};
+tyYenile();
+
+// Yazılım çözücü durumu
+async function afskYenile() {
+  try {
+    const d = (await A.get('/api/durum')).cozucu;
+    if (!d) return;
+    if (!d.var) { $('afskDurum').innerHTML = '<span class="etiket muted">bu kartta yok (şimdilik yalnız ESP32-C3)</span>'; return; }
+    const tz = d.telsiz - d.ikisi, ez = d.esp - d.ikisi;
+    $('afskDurum').innerHTML = (d.acik ? (d.dcd ? '<span class="etiket ok">paket alınıyor</span>' : '<span class="etiket ok">dinliyor</span>') : '<span class="etiket muted">kapalı</span>') +
+      ' · ses ' + d.seviyeMv + ' mV · çözülen ' + d.cerceve + (d.son >= 0 ? ' (son ' + A.yas(d.son) + ' önce)' : '') +
+      '<br>Bu açılıştan beri: telsiz ' + d.telsiz + ', ESP ' + d.esp + ', ikisi de ' + d.ikisi +
+      ' · <b>yalnız telsiz ' + tz + ', yalnız ESP ' + ez + '</b>' +
+      (d.digiAcik ? ' · ESP digi ' + d.digi : '') +
+      (d.kayip ? ' · <span class="etiket warn">' + d.kayip + ' paket kuyrukta kayboldu</span>' : '') +
+      (d.acik && Math.abs(d.hiz - 19200) > 400 ? ' · <span class="etiket warn">örnekleme ' + d.hiz + '/s (19200 olmalı)</span>' : '') +
+      '<br><span class="soluk">' + d.hiz + ' örnek/s · bayrak ' + d.bayrak + ' · FCS hatalı ' + d.fcsHata + ' · bit düzeltilen ' + d.duzeltilen + ' · APRS olmayan ' + d.aprsDegil + '</span>';
+  } catch (e) { }
+}
+afskYenile();
+setInterval(afskYenile, 5000);
+
+// Telsiz ses girişi
+$('sesOlc').onclick = async () => {
+  mesaj($('sesMesaj'), true, 'Ölçülüyor…');
+  try {
+    const d = await A.get('/api/ses');
+    const ses = d.rmsMv < 3 ? '<span class="etiket warn">ses yok gibi (bağlantı / APRS ekranında susuyor olabilir)</span>' : d.kirpma ? '<span class="etiket bad">kırpılıyor: seri direnci büyütün</span>' : '<span class="etiket ok">ses var</span>';
+    $('sesSonuc').innerHTML = 'GPIO ' + d.pin + ' · ortalama ' + d.ortalamaMv + ' mV (≈1650 olmalı) · ' + d.minMv + '…' + d.maxMv + ' mV · ses ' + d.rmsMv + ' mV rms · ' + ses +
+      '<br>Susturma (GPIO ' + d.sqlPin + '): ' + (d.susturmaPin < 0 ? 'bağlı değil' : (d.susturmaAcik ? 'açık (%' + d.susturmaAcik + ')' : 'kapalı')) + ' · ' + d.hiz + ' örnek/s';
+    mesaj($('sesMesaj'), true, '');
+  } catch (e) { mesaj($('sesMesaj'), false, e.message); }
+};
+$('sesKayit').onclick = () => { location.href = '/api/ses/kayit.wav?sn=' + encodeURIComponent($('sesSure').value || 15); };
+
 $('yeniden').onclick = async () => { try { mesaj($('sMesaj'), true, (await A.post('/api/yeniden')).mesaj); } catch (e) { mesaj($('sMesaj'), false, e.message); } };
 $('fabrika').onclick = async () => {
   if (!confirm('Tüm ayarlar (WiFi dahil) silinecek. Emin misiniz?')) return;

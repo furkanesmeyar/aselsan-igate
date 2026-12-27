@@ -65,6 +65,24 @@ ESP32-C6 için Arduino 3.x gerekiyor; şimdilik desteklenmiyor.
 - **ESP32 TX → telsiz Rx** hattı telsiz ayarlarını okumak ve digipeater'ı panelden açıp kapatmak için gerekir.
 - Bu hat bağlıyken aynı uca GPS bağlamayın. Sabit iGate'te GPS'e gerek yoktur; iGate konumu ayarlardan girilir.
 
+### Yazılım çözücü için ses girişi (ESP32-C3, isteğe bağlı)
+
+Telsizin kendi APRS çözücüsü bazı cihazların paketlerini kaçırabiliyor. Opsiyon konnektöründeki ses çıkışı ESP'ye bağlanırsa ESP paketleri kendisi de çözer (Bell 202 AFSK, tamsayı DSP). Telsizin çözdükleriyle birlikte aktarır; aynı paketi ikisi de çözerse bir kez aktarılır. Gönderme yine telsizdedir. Bacak 4'teki ses susturmadan önce alınır ve APRS ekranında da gelir.
+
+```
+Opsiyon bacak 4 (ses, 600 Ω) ──┤├── 10 kΩ ──┬──── GPIO0 (ADC)
+                            100 nF          ├── 10 kΩ ── 3,3 V
+                                            └── 10 kΩ ── GND
+Opsiyon bacak 10 (susturma, açık kollektör) ─────── GPIO10 (isteğe bağlı, tanı)
+Opsiyon bacak 1 (toprak) ─────────────────────────── GND
+```
+
+**ESP destekli digipeater:** telsizin çözemediği paketleri ESP çözer ve telsizin digi kurallarıyla (WIDE1-1, WIDE2-N, kendi çağrısı; kendi paketi, yolda zaten tekrarlanmış ve son 30 s'de tekrarlanmış olanlar hariç) yolunu düzenleyip telsize `TXR:` komutuyla verir. Paket gönderenin kendi çağrısıyla, `ÇAĞRI*` yoluyla çıkar. ESP paketi 2 s bekletir; telsiz aynı paketi kendisi çözdüyse (seri porttan verdiyse) bırakır. İnternet gerekmez. Telsiz yazılımı **AT V0-38** (`TXR:` komutu) ve telsizde APRS DG + IG açık olmalı.
+
+Ayarlar › **Yazılım çözücü** kartında açılıp kapatılır; aynı yerde "yalnız telsiz / yalnız ESP / ikisi de" sayaçları görünür. Panel günlüğünde ESP'nin çözdüğü paketler **ESP** etiketiyle işaretlenir. **Telsiz ses girişi (tanı)** kartı seviyeyi ölçer ve WAV kaydı alır. Şimdilik yalnız `esp32c3` ortamında.
+
+**Bit düzeltme** (varsayılan açık): Çözücü her ton kararının ne kadar emin olduğunu tutar. CRC'si tutmayan, önünde gerçek bir ön ek (art arda en az 4 bayrak) olan çerçevede en zayıf 12 tondan birini ya da ikisini ters çevirerek CRC'yi tutturmayı dener. NRZI'de bir ton hatası yan yana iki biti bozar. CRC doğrusal olduğu için deneme ucuzdur. Kurtarılan çerçeve, ancak sıkı bir APRS sağlamlık denetiminden geçerse kabul edilir: UI/F0, adreslerde yalnız büyük harf ve rakam, gönderende hem harf hem rakam, bilgi alanı yazdırılabilir. FM kanal benzetiminde 8 dB CNR'de alınan paket oranını %52'den %73'e, 7 dB'de %5'ten %15'e çıkarır; bu yaklaşık 0,5–1 dB kazanç demek. Sınamada 9000 zayıf pakette ve 50 dakika gürültüde hiç yanlış paket geçmedi; yalnız bütün konumları denemek daha çok paket kurtarıyordu ama yanlış paket geçiriyordu. Kurtarılan paketler günlükte **ESP · düzeltildi** etiketiyle görünür; ayar kartından kapatılabilir.
+
 ## Telsizin hazırlanması
 
 1. Telsizde yATOLYE **AT V0-35** ya da daha yeni bir yazılım olmalı. RF'e gönderme için **AT V0-37** ve sonrası gerekir.
@@ -222,6 +240,10 @@ Nesne silinince, kapatılınca ya da adı değişince eski hali "silinmiş nesne
 ![Nesneler](docs/img/ayar-nesneler.png)
 
 
+## Uyarı istasyonlarını RF'e aktarma
+
+Ayarlar › RF'e gönderme › **Uyarı istasyonlarını RF'e aktar**: listedeki istasyonların (ör. `YM2UDM`) APRS-IS'teki her paketi (deprem / fırtına nesneleri, bültenler, konum, hava durumu) telsizden RF'e aktarılır. Çağrılar APRS-IS filtresine kendiliğinden eklenir (`b/...`). Aynı paket en erken ayarlanan sürede (varsayılan 10 dk) bir yeniden gönderilir; içeriği değişen paket hemen gider. Türkçe harfler ASCII'ye çevrilir, 115 karakteri aşan paketin sonu kesilir. Hız sınırı IS → RF mesajlarıyla ortaktır.
+
 ## Sınırlar
 
 - **İnternetten RF'e aktarım telsiz yazılımına bağlı.** AT V0-35 / V0-36'da yoktur; yukarıdaki bölüme bakın.
@@ -237,6 +259,9 @@ Nesne silinince, kapatılınca ya da adı değişince eski hali "silinmiş nesne
 | `src/radio.*` | Telsiz seri hattı: TNC2 satırlarını ve servis protokolü çerçevelerini ayırma, EEPROM 0x6E0–0x733 okuma, 0x733 (TR/DG/IG) yazma, `TX:` gönderim kuyruğu |
 | `src/aprs.*` | TNC2 ayrıştırma; konum, nesne, öğe, sıkıştırılmış ve Mic-E çözme |
 | `src/igate.*` | Aktarma kuralları (RF → IS, IS → RF), tekrar süzgeci, istasyon tablosu, beacon |
+| `src/afsk.*` | Yazılım AFSK çözücü (bant geçiren ön süzgeç, 1200 / 2200 Hz ilişkilendirici, yedi karar verici, zayıf ton bit düzeltmesi, DPLL, HDLC, AX.25 → TNC2) |
+| `src/audio.*` | Ses girişi: sürekli ADC (DMA, 19200 örnek/s) görevi, çözücü, web için dinleme musluğu |
+| `src/radiofw.*` | Telsiz yazılımını seri porttan (servis yükleyicisi) yazma |
 | `src/leds.*` | Durum LED'leri (pinler ayarlardan), `src/pins.h` kart pinleri |
 | `src/objects.*` | Nesneler: kalıcı liste, zamanlama, APRS-IS / RF gönderimi, silme paketi |
 | `src/aprsis.*` | APRS-IS istemcisi (giriş, doğrulama, yeniden bağlanma) |

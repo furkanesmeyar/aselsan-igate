@@ -178,7 +178,7 @@ function logCiz(yeni) {
   $('log').innerHTML = logKayit.map(e => {
     const [ad, sinif] = A.SONUC[e.r] || ['?', 'muted'];
     return '<div class="satir"><span class="soluk">' + A.yas(e.y0 + Math.round((Date.now() - e.t0) / 1000)) + '</span><span><span class="etiket ' + sinif + '">' +
-      (e.t === 2 ? '' : A.TUR[e.t] + ' · ') + ad + '</span></span><code>' + A.esc(e.x) + '</code></div>';
+      (e.t === 2 ? '' : A.TUR[e.t] + ' · ') + ad + '</span>' + (e.c === 2 ? ' <span class="etiket info" title="ESP\'nin yazılım çözücüsü çözdü (telsiz çözemedi ya da daha önce çözdü)">ESP</span>' : e.c === 4 ? ' <span class="etiket warn" title="ESP çözdü; CRC tutmuyordu, bit düzeltmesiyle kurtarıldı">ESP · düzeltildi</span>' : '') + '</span><code>' + A.esc(e.x) + '</code></div>';
   }).join('');
 }
 

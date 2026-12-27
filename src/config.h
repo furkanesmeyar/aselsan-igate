@@ -29,10 +29,24 @@ struct Config {
   uint16_t txHeardMin = 30;          // alıcı en çok bu kadar dakika önce RF'te duyulmuş olmalı (5-180)
   uint16_t txMaxKm = 0;               // alıcı iGate'e en çok bu kadar km uzakta, 0 = sınır yok
   bool txDirectOnly = false;          // alıcı doğrudan (digi'siz) duyulmuş olmalı
+  // APRS-IS -> RF: bu istasyonların her paketi (deprem / hava uyarısı, bülten, nesne...) RF'e aktarılır.
+  // Virgül ya da boşlukla ayrılmış çağrılar; SSID'siz yazılan her SSID'yi kapsar (YM2UDM = YM2UDM-*).
+  String rfFwdCalls;
+  uint16_t rfFwdMin = 10;             // aynı paket (gönderen + bilgi) en erken kaç dakikada bir yeniden
   uint16_t rfBeaconMin = 0;           // iGate konumunu telsizden RF'te de gönder, dakika, 0 = kapalı
 
   // Haritada (panel ve /ekran) APRS-IS'ten gelen istasyonlar da gösterilsin mi (panelden açılır)
   bool mapIs = false;
+
+  // Yazılım AFSK çözücü: telsizin ses çıkışı (opsiyon bacak 4) ESP'ye bağlıysa paketleri ESP de
+  // çözer; telsizin kendi çözdükleriyle birlikte aktarılır (aynı paket bir kez)
+  bool afskOn = true;
+  bool afskFix = true;                // çözücüde bit düzeltme
+  // ESP destekli digipeater: yazılım çözücünün çözüp telsizin kaçırdığı paketleri telsizin digi
+  // kurallarıyla düzenleyip telsize TXR: ile gönderir (telsiz AT V0-38+). Telsizin DG'si kapalıysa çalışmaz.
+  bool digiOn = false;
+  String digiCall;                    // yola yazılan çağrı; boş = telsizden okunan çağrı
+  String radioCall;                   // son 'Telsizden oku'da okunan çağrı (yeniden başlamada unutulmasın)
 
   // Telsiz seri hattı (MAX3232 üzerinden). Varsayılan: platformio.ini PIN_RADIO_RX / PIN_RADIO_TX
   int8_t radioRx = PIN_RADIO_RX;      // ESP32 RX <- telsiz Tx Veri

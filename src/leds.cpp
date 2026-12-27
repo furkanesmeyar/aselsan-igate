@@ -38,6 +38,10 @@ bool pinUsable(int pin, String& why) {
     why = "telsiz hattında";
     return false;
   }
+  if (pin >= 0 && (pin == PIN_AUDIO || pin == PIN_SQL)) {
+    why = "telsiz ses / susturma girişi";
+    return false;
+  }
   return true;
 }
 

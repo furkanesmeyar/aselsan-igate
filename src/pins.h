@@ -16,3 +16,21 @@
 #ifndef PIN_BOOT
 #define PIN_BOOT 0        // BOOT düğmesi: 8 s basılı tut = fabrika ayarları
 #endif
+
+// Telsizin ses çıkışı (opsiyon konektörü bacak 4: 600 Ω, 770 mVrms) ve susturma bilgisi (bacak 10,
+// açık kollektör, aktif düşük). Ses: 100 nF + 10 kΩ seri, 3,3 V ve GND'ye 10 kΩ + 10 kΩ ile 1,65 V'a
+// oturtulur (bkz. README). Şimdilik yalnız ESP32-C3 (sürekli ADC / DMA): ADC1 kanal = GPIO numarası.
+#ifndef PIN_AUDIO
+#if CONFIG_IDF_TARGET_ESP32C3
+#define PIN_AUDIO 0
+#else
+#define PIN_AUDIO -1
+#endif
+#endif
+#ifndef PIN_SQL
+#if CONFIG_IDF_TARGET_ESP32C3
+#define PIN_SQL 10
+#else
+#define PIN_SQL -1
+#endif
+#endif

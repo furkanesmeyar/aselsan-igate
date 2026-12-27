@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "store.h"
 
 // Seri protokol ayrıntıları: ASELSAN_4000/disasm/seri_protokol.md, disasm/sim/seri_istemci.js
 //   çerçeve  16 10 02 <gövde, 0x10 baytları ikilenir> 10 03 00 00
@@ -34,13 +35,17 @@ uint8_t qHead = 0, qCount = 0;
 
 LineCallback lineCb = nullptr;
 uint8_t seq = 1;
-uint32_t tLastByte = 0, tLastLine = 0, nBoot = 0, nBad = 0;
+uint32_t tLastByte = 0, tLastLine = 0, nBoot = 0, nBad = 0, tDiag = 0;
+String diagLine;
 bool inOp = false;
+volatile bool fwOn = false;              // telsiz yazılımı yükleniyor
+FwStatus fws;
 Info inf;
 
 // seri gönderme kuyruğu
 struct TxItem {
   String info;
+  bool raw = false;                       // TXR: (info onaltılık çerçeve)
   uint8_t tag = 0;
   uint8_t tries = 0;
   uint32_t notBefore = 0;
@@ -138,16 +143,97 @@ bool txReply(const char* l) {
   return true;
 }
 
+// Tanı satırı: DBG:K=kkkk B=bbbb C=cc O=oo M=mm S=ss H=<16 x 4 hane>
+//   H: tam periyot dağılımı, kutu i = 96 + 32*i .. 127 + 32*i sayım (504 kHz); eşik 326
+bool diagLineIn(const char* l) {
+  if (strncmp(l, "DBG:", 4)) return false;
+  unsigned k, b, c, o, m, s;
+  const char* h = strstr(l, " H=");
+  if (sscanf(l, "DBG:K=%x B=%x C=%x O=%x M=%x S=%x", &k, &b, &c, &o, &m, &s) != 6 || !h || strlen(h + 3) < 64) {
+    Store::log(K_SYS, R_WARN, String("Telsiz tanı satırı anlaşılamadı: ") + l);
+    return true;
+  }
+  diagLine = l;
+  tDiag = millis();
+  // AT V0-38 tanı 2: U (sinyal yok), A (iptal), Z (hizasız / kısa çerçeve); eski satırda yok
+  unsigned u = 0, a = 0, z = 0;
+  const char* q = strstr(l, " U=");
+  bool ek = q && sscanf(q, " U=%x A=%x Z=%x", &u, &a, &z) == 3;
+  uint32_t bin[16], tot = 0;
+  for (int i = 0; i < 16; i++) {
+    char t[5] = {h[3 + 4 * i], h[4 + 4 * i], h[5 + 4 * i], h[6 + 4 * i], 0};
+    bin[i] = strtoul(t, nullptr, 16);
+    tot += bin[i];
+  }
+  // 2200 tarafı: kutu 0..6 (< 320), eşik kutusu 7 (320..351), 1200 tarafı: 8..15
+  auto part = [&](int a, int z, uint32_t& n) {
+    double sum = 0;
+    n = 0;
+    for (int i = a; i <= z; i++) {
+      n += bin[i];
+      sum += (double)bin[i] * (112 + 32 * i);
+    }
+    return n ? sum / n : 0.0;
+  };
+  uint32_t nS, nM, nT = bin[7];
+  double aS = part(0, 6, nS), aM = part(8, 15, nM);
+  auto pct = [&](uint32_t n) { return tot ? (int)((n * 100 + tot / 2) / tot) : 0; };
+  char buf[420], kop[90] = "", pk[150] = "";
+  if (ek) snprintf(kop, sizeof(kop), ", kopma: %u sinyal yok / %u iptal / %u kayık çerçeve", u, a, z);
+  // AT V0-38 tanı 3: P = ön ekten sonraki çerçevelerin sonu (sebep harfi + bayt)
+  const char* pp = strstr(l, " P=");
+  if (pp) {
+    pp += 3;
+    size_t w = snprintf(pk, sizeof(pk), " · ön ekli çerçeve: ");
+    if (*pp == '-') snprintf(pk + w, sizeof(pk) - w, "yok (ön ek yakalanmadı)");
+    while (*pp && *pp != ' ' && *pp != '-' && w < sizeof(pk) - 40) {
+      char r = *pp;
+      unsigned n = 0;
+      if (!pp[1] || !pp[2] || sscanf(pp + 1, "%2x", &n) != 1) break;
+      const char* ne = r == 'O' ? "sağlam" : r == 'C' ? "FCS hatalı" : r == 'Z' ? "bit kayması" : r == 'U' ? "sinyal kesildi"
+                       : r == 'A' ? "bit hatası (iptal)" : "?";
+      w += snprintf(pk + w, sizeof(pk) - w, r == 'O' ? "%s%u bayt %s" : "%s%u. baytta %s", pk[w - 2] == ':' ? "" : ", ", n, ne);
+      pp += 3;
+      if (*pp == ',') pp++;
+    }
+  }
+  snprintf(buf, sizeof(buf),
+           "Telsiz çözücü: %u periyot, %u bayrak, çerçeve: %u sağlam / %u FCS hatalı, en uzun %u bayt%s, "
+           "kısa darbe %u · 2200 tarafı %%%d (ort. %.0f Hz), 1200 tarafı %%%d (ort. %.0f Hz), eşik yakını %%%d",
+           k, b, o, c, m, kop, s, pct(nS), aS ? 504000.0 / aS : 0.0, pct(nM), aM ? 504000.0 / aM : 0.0, pct(nT));
+  Store::log(K_SYS, o ? R_INFO : R_WARN, String(buf) + pk + " · " + l);
+  return true;
+}
+
 void emitLine() {
+  if (fwOn) {                              // yükleme görevinde: IGate / kayıt ana döngüye ait
+    llen = 0;
+    lbad = false;
+    return;
+  }
   if (llen > 0) {
     lbuf[llen] = 0;
-    if (!lbad && llen <= 9 && txReply(lbuf)) {
+    if (!lbad && diagLineIn(lbuf)) {
+      // tanı satırı (APRS paketi değil)
+    } else if (!lbad && llen <= 9 && txReply(lbuf)) {
       // cevap satırı
     } else if (!lbad && lineCb) {
       tLastLine = millis();
       lineCb(String(lbuf));
     } else if (lbad) {
       nBad++;
+      // neyin bozuk geldiği kayıtta görünsün (yazdırılamayan baytlar \xNN)
+      String t;
+      for (size_t i = 0; i < llen && t.length() < 160; i++) {
+        uint8_t c = (uint8_t)lbuf[i];
+        if (c >= 0x20 && c < 0x7f) t += (char)c;
+        else {
+          char h[5];
+          snprintf(h, sizeof(h), "\\x%02X", c);
+          t += h;
+        }
+      }
+      Store::log(K_SYS, R_INVALID, "Telsizden bozuk satır (" + String(llen) + " bayt): " + t);
     }
   }
   llen = 0;
@@ -160,7 +246,8 @@ void lineByte(uint8_t b) {
   } else if (b == '\r') {
     // CR LF: satırı LF bitirir
   } else {
-    if (b < 0x20 || b == 0x7f) lbad = true;
+    // Mic-E bilgi alanında 0x1C-0x1F ve 0x7F olağandır; APRS-IS de yalnız NUL / CR / LF'yi yasaklar
+    if (b == 0) lbad = true;
     if (llen < sizeof(lbuf) - 1) lbuf[llen++] = (char)b;
     else lbad = true;
   }
@@ -244,7 +331,7 @@ void txLoop() {
   if ((int32_t)(now - it.notBefore) < 0 || (txLastSendMs && now - txLastSendMs < TX_GAP_MS)) return;
   // telsiz bir satır yazarken gönderme: zaten MEŞGUL derdi
   if (llen || fst != 1 || now - tLastByte < 30) return;
-  String out = "TX:" + it.info + "\r\n";
+  String out = (it.raw ? "TXR:" : "TX:") + it.info + "\r\n";
   S.write((const uint8_t*)out.c_str(), out.length());
   txInFlight = true;
   txSentMs = txLastSendMs = now;
@@ -342,6 +429,7 @@ void setPins(int rxPin, int txPin) {
 }
 
 void loop() {
+  if (fwOn) return;                        // seri hat yükleme görevinde
   poll();
   txLoop();
 }
@@ -349,6 +437,10 @@ void loop() {
 void onLine(LineCallback cb) { lineCb = cb; }
 
 bool readInfo(String& err) {
+  if (fwOn) {
+    err = "Telsiz yazılımı yükleniyor";
+    return false;
+  }
   OpGuard g;
   if (!connect()) {
     err = "Telsiz cevap vermiyor (ESP32 TX -> telsiz RX hattını ve 9600 baud'u kontrol edin)";
@@ -388,6 +480,10 @@ bool readInfo(String& err) {
 }
 
 bool setFlags(uint8_t flags, String& err) {
+  if (fwOn) {
+    err = "Telsiz yazılımı yükleniyor";
+    return false;
+  }
   OpGuard g;
   if (!connect()) {
     err = "Telsiz cevap vermiyor (ESP32 TX -> telsiz RX hattını kontrol edin)";
@@ -427,6 +523,10 @@ bool setFlags(uint8_t flags, String& err) {
 }
 
 bool ping(String& err) {
+  if (fwOn) {
+    err = "Telsiz yazılımı yükleniyor";
+    return false;
+  }
   OpGuard g;
   if (!connect()) {
     err = "Telsiz cevap vermiyor";
@@ -441,11 +541,200 @@ bool ping(String& err) {
   return true;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Telsiz yazılımı güncelleme
+namespace {
+
+void fwSay(const char* fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(fws.msg, sizeof fws.msg, fmt, ap);
+  va_end(ap);
+}
+
+// 03 01 02 bb hh ll n -> 03 04 02 bb hh ll <n bayt>
+bool readMem(uint32_t addr, uint8_t n, uint8_t* out) {
+  for (int t = 0; t < 4; t++) {
+    uint8_t p[7] = {3, 1, 2, (uint8_t)(addr >> 16), (uint8_t)(addr >> 8), (uint8_t)addr, n};
+    Frame r;
+    if (!request(p, sizeof p, true, &r)) return false;
+    if (r.n >= (size_t)6 + n && r.d[0] == 3 && r.d[1] == 4 && r.d[2] == 2 &&
+        ((uint32_t)r.d[3] << 16 | r.d[4] << 8 | r.d[5]) == addr) {
+      memcpy(out, r.d + 6, n);
+      return true;
+    }
+  }
+  return false;
+}
+
+inline bool blockUsed(const uint8_t* used, uint32_t i) { return used[i >> 3] & (1 << (i & 7)); }
+
+}  // namespace
+
+bool fwActive() { return fwOn; }
+const FwStatus& fwStatus() { return fws; }
+
+bool fwWrite(FwReader reader, const uint8_t* used) {
+  if (fwOn) return false;
+  fwOn = true;
+  fws.phase = FW_CONNECT;
+  fws.attempt = 0;
+  fws.done = fws.total = 0;
+  fws.erased = false;
+  fws.startMs = millis();
+  fws.endMs = 0;
+  fwSay("Telsize bağlanılıyor");
+  bool ok = false;
+  {
+    OpGuard g;
+    const uint32_t nBlk = (FW_HI - FW_LO) / FW_BLOCK;
+    uint32_t nUsed = 0;
+    for (uint32_t i = 0; i < nBlk; i++) nUsed += blockUsed(used, i);
+    uint8_t buf[FW_BLOCK], back[FW_BLOCK];
+    if (!connect()) {
+      fwSay("Telsiz cevap vermiyor (kablo, 9600 baud; telsiz açık olmalı). Hiçbir şey yazılmadı.");
+      goto son;
+    }
+    // Silmeden önce: telsizdeki seri yükleyici (0D 03'te RAM'e kopyalanıp çalışacak olan) dosyadakiyle
+    // aynı mı. Değilse dur: silindikten sonra bilinmeyen bir yükleyiciye kalmayalım. (Telsiz zaten
+    // yükleyicideyse, ör. yarım kalmış bir yüklemeden sonra, flash silinmiştir: atlanır.)
+    {
+      bool erasedRadio = true, same = true;
+      for (uint32_t a = 0x010100; a < 0x0105C8 && same; a += FW_BLOCK) {
+        uint8_t n = (uint8_t)min((uint32_t)FW_BLOCK, (uint32_t)(0x0105C8 - a));
+        if (!readMem(a, n, back) || !reader(a, buf, n)) {
+          fwSay("Telsizin yükleyicisi okunamadı. Hiçbir şey yazılmadı.");
+          goto son;
+        }
+        for (uint8_t k = 0; k < n; k++) {
+          if (back[k] != 0xFF) erasedRadio = false;
+          if (back[k] != buf[k]) same = false;
+        }
+      }
+      if (!same && !erasedRadio) {
+        fwSay("Telsizdeki seri yükleyici dosyadakinden farklı: güvenli değil, durduruldu. Hiçbir şey yazılmadı.");
+        goto son;
+      }
+    }
+    for (uint8_t attempt = 1; attempt <= 3; attempt++) {
+      fws.attempt = attempt;
+      fws.phase = FW_ERASE;
+      fws.done = 0;
+      fws.total = nUsed * 2;
+      fwSay(attempt > 1 ? "Flash yeniden siliniyor (deneme %u/3)" : "Telsiz yükleyiciye geçiyor, flash siliniyor", attempt);
+      {
+        uint8_t p[2] = {0x0D, 0x03};
+        if (!request(p, 2, false, nullptr)) {
+          fwSay(fws.erased ? "Yükleyici cevap vermiyor. Telsizi KAPATMAYIN, yüklemeyi yeniden başlatın."
+                           : "Telsiz güncelleme komutuna cevap vermedi. Hiçbir şey yazılmadı.");
+          goto son;
+        }
+      }
+      fws.erased = true;
+      delay(300);
+      {
+        uint32_t t0 = millis();
+        for (;;) {
+          uint8_t d[16];
+          if (readMem(FW_LO, 16, d)) {
+            bool ff = true;
+            for (int i = 0; i < 16; i++) ff &= d[i] == 0xFF;
+            if (ff) break;
+          }
+          if (millis() - t0 > 30000) {
+            fwSay("Flash 30 s'de silinmedi. Telsizi KAPATMAYIN, yüklemeyi yeniden başlatın.");
+            goto son;
+          }
+          delay(250);
+        }
+      }
+      fws.phase = FW_WRITE;
+      fwSay("Yazılıyor: %u blok", (unsigned)nUsed);
+      for (uint32_t i = 0; i < nBlk; i++) {
+        if (!blockUsed(used, i)) continue;
+        uint32_t a = FW_LO + i * FW_BLOCK;
+        if (!reader(a, buf, FW_BLOCK)) {
+          fwSay("ESP görüntüyü okuyamadı (0x%05X). Telsizi KAPATMAYIN, yüklemeyi yeniden başlatın.", (unsigned)a);
+          goto son;
+        }
+        uint8_t p[6 + FW_BLOCK] = {3, 3, 2, (uint8_t)(a >> 16), (uint8_t)(a >> 8), (uint8_t)a};
+        memcpy(p + 6, buf, FW_BLOCK);
+        if (!request(p, sizeof p, false, nullptr)) {
+          fwSay("Yazma cevapsız (0x%05X). Telsizi KAPATMAYIN, yüklemeyi yeniden başlatın.", (unsigned)a);
+          goto son;
+        }
+        fws.done++;
+      }
+      fws.phase = FW_VERIFY;
+      fwSay("Doğrulanıyor");
+      uint32_t bad = 0, firstBad = 0;
+      for (uint32_t i = 0; i < nBlk; i++) {
+        if (!blockUsed(used, i)) continue;
+        uint32_t a = FW_LO + i * FW_BLOCK;
+        if (!reader(a, buf, FW_BLOCK) || !readMem(a, FW_BLOCK, back)) {
+          fwSay("Geri okuma cevapsız (0x%05X). Telsizi KAPATMAYIN, yüklemeyi yeniden başlatın.", (unsigned)a);
+          goto son;
+        }
+        for (uint32_t k = 0; k < FW_BLOCK; k++)
+          if (back[k] != buf[k]) {
+            if (!bad) firstBad = a + k;
+            bad++;
+          }
+        fws.done++;
+      }
+      if (!bad) {
+        ok = true;
+        break;
+      }
+      fwSay("Doğrulama: %u bayt farklı (ilk 0x%05X)", (unsigned)bad, (unsigned)firstBad);
+      if (attempt == 3) {
+        fwSay("3 denemede de doğrulanamadı (%u bayt farklı). Telsizi KAPATMAYIN, kabloyu kontrol edip yeniden başlatın.",
+              (unsigned)bad);
+        goto son;
+      }
+    }
+    // yeni yazılımı aç (tek sefer: ACK gelmeden açılabilir)
+    fws.phase = FW_RESET;
+    fwSay("Yazıldı ve doğrulandı; telsiz yeniden başlatılıyor");
+    {
+      uint8_t rst[6] = {4, seq, 1, 0, 4, 1};
+      clearQueue();
+      sendFrame(rst, sizeof rst);
+      Frame ack;
+      waitFrame([](const Frame& x) { return x.n >= 1 && x.d[0] == 2; }, 1500, ack);
+    }
+    fws.erased = false;
+    fws.phase = FW_CHECK;
+    fwSay("Yeni yazılım açılıyor");
+    delay(9000);                             // yATOLYE açılış ekranı ~5,5 s
+    {
+      uint8_t h[16];
+      bool seen = false;
+      for (int t = 0; t < 5 && !seen; t++) {
+        if (connect() && readMem(0x10000, 16, h)) seen = true;
+        else delay(2000);
+      }
+      if (seen)
+        fwSay("Tamam: telsiz yeni yazılımla açıldı (%c%c %c%u-%u, %02u.%02u.%u)", h[9], h[10], h[0], h[1], h[2], h[5],
+              h[6], (unsigned)(h[7] | h[8] << 8));
+      else
+        fwSay("Yazıldı ve doğrulandı, ama telsiz açılıştan sonra cevap vermedi. Telsizi kapatıp açın.");
+    }
+  }
+son:
+  fws.endMs = millis();
+  fws.phase = ok ? FW_DONE : FW_FAIL;
+  fwOn = false;
+  return ok;
+}
+
 const Info& info() { return inf; }
 uint32_t lastByteMs() { return tLastByte; }
 uint32_t lastLineMs() { return tLastLine; }
 uint32_t bootFrames() { return nBoot; }
 uint32_t badLines() { return nBad; }
+const String& lastDiag() { return diagLine; }
+uint32_t lastDiagMs() { return tDiag; }
 bool busy() { return inOp; }
 
 bool txValid(const String& info) {
@@ -463,6 +752,30 @@ bool txQueue(const String& info, uint8_t tag) {
   }
   TxItem& it = txq[(txHead + txCount) % TXQ_N];
   it.info = info;
+  it.raw = false;
+  it.tag = tag;
+  it.tries = 0;
+  it.notBefore = 0;
+  txCount++;
+  return true;
+}
+
+bool txQueueRaw(const uint8_t* frame, size_t n, uint8_t tag) {
+  if (n < 16 || n > 138) return false;
+  if (txCount == TXQ_N) {
+    txs.dropped++;
+    return false;
+  }
+  static const char H[] = "0123456789ABCDEF";
+  String hex;
+  hex.reserve(n * 2);
+  for (size_t i = 0; i < n; i++) {
+    hex += H[frame[i] >> 4];
+    hex += H[frame[i] & 15];
+  }
+  TxItem& it = txq[(txHead + txCount) % TXQ_N];
+  it.info = hex;
+  it.raw = true;
   it.tag = tag;
   it.tries = 0;
   it.notBefore = 0;

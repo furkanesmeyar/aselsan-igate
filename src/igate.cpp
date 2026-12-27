@@ -1,4 +1,5 @@
 #include "igate.h"
+#include "afsk.h"
 #include "aprs.h"
 #include "aprsis.h"
 #include "config.h"
@@ -15,7 +16,7 @@ const int DUP_N = 48;
 const uint32_t HEARD_MS = 30UL * 60000;  // gönderenin konumunu takip süresi
 
 // RF'e gönderilen satırın türü (Radio kuyruğundaki etiket)
-enum : uint8_t { TAG_MSG = 1, TAG_POS = 2, TAG_BEACON = 3, TAG_MANUAL = 4 };
+enum : uint8_t { TAG_MSG = 1, TAG_POS = 2, TAG_BEACON = 3, TAG_MANUAL = 4, TAG_FWD = 6 };   // 5: nesne
 
 struct Dup { uint32_t hash = 0, ms = 0; };
 Dup dups[DUP_N];
@@ -86,6 +87,58 @@ bool rfTargetOk(const String& call, String& why) {
     }
   }
   return true;
+}
+
+// Aktarma listesi: aynı paketi (gönderen + bilgi) rfFwdMin dakika içinde yeniden gönderme
+// (uyarı nesneleri APRS-IS'te birkaç dakikada bir tekrarlanır; değişen paket hemen gider)
+struct FwdSeen { uint32_t h = 0, ms = 0; };
+FwdSeen fwdSeen[24];
+uint8_t fwdPos = 0;
+
+// liste öğesi: "ÇAĞRI" (her SSID) ya da "ÇAĞRI-SSID"
+bool fwdListed(const String& src) {
+  const String& l = cfg.rfFwdCalls;
+  int i = 0;
+  while (i < (int)l.length()) {
+    int j = l.indexOf(',', i);
+    if (j < 0) j = l.length();
+    String e = l.substring(i, j);
+    i = j + 1;
+    if (!e.length()) continue;
+    if (src.equalsIgnoreCase(e)) return true;
+    if (e.indexOf('-') < 0 && src.length() > e.length() && src[e.length()] == '-' &&
+        src.substring(0, e.length()).equalsIgnoreCase(e))
+      return true;
+  }
+  return false;
+}
+
+bool takeToken();
+
+void fwdToRf(const Tnc2& p) {
+  uint32_t h = fnv(p.info, fnv(p.src));
+  uint32_t now = millis(), win = (uint32_t)constrain(cfg.rfFwdMin, 1, 1440) * 60000UL;
+  for (const FwdSeen& f : fwdSeen)
+    if (f.ms && f.h == h && now - f.ms < win) return;
+  String head = "}" + p.src + ">" + p.dst + ",TCPIP," + cfg.call + "*:";
+  String info = aprsAscii(p.info);                    // telsiz yalnız ASCII gönderir (Türkçe harf -> ASCII)
+  size_t room = head.length() < Radio::TX_MAX_INFO ? Radio::TX_MAX_INFO - head.length() : 0;
+  bool cut = info.length() > room;
+  if (cut) info = info.substring(0, room);
+  String out = head + info;
+  if (!Radio::txValid(out)) {
+    Store::log(K_TX, R_TX_LONG, "IS→RF liste (gönderilemez karakter / uzunluk): " + p.src + ">" + p.dst + ":" + p.info);
+    return;
+  }
+  if (!takeToken() || !Radio::txQueue(out, TAG_FWD)) {
+    Store::log(K_TX, R_TX_LIMIT, "IS→RF liste: " + out);
+    return;
+  }
+  fwdSeen[fwdPos].h = h;
+  fwdSeen[fwdPos].ms = now | 1;
+  fwdPos = (fwdPos + 1) % (sizeof fwdSeen / sizeof fwdSeen[0]);
+  if (cut) Store::log(K_TX, R_INFO, "IS→RF liste: telsizin 115 karakter sınırı için kısaltıldı: " + p.src + ">" + p.dst + ":" + p.info);
+  Store::stats.isToRf++;
 }
 
 bool takeToken() {
@@ -188,8 +241,9 @@ Result gate(const Tnc2& pin, String& out) {
 //  - TCPXX / NOGATE / RFONLY / qAX yollu paketler aktarılmaz
 //  - mesajı aktarılan gönderenin sonraki konum paketi bir kez aktarılır
 //  - üçüncü taraf biçimi: }GÖNDEREN>HEDEF,TCPIP,IGATE*:bilgi
+//  - aktarma listesindeki istasyonların her paketi (mesaj kurallarından bağımsız; aynısı rfFwdMin dk'da bir)
 void isToRf(const Tnc2& p) {
-  if (!cfg.txOn || !callIsSet() || p.info.length() == 0) return;
+  if (!callIsSet() || p.info.length() == 0) return;
   for (uint8_t i = 0; i < p.npath; i++) {
     String e = p.path[i];
     e.toUpperCase();
@@ -197,6 +251,11 @@ void isToRf(const Tnc2& p) {
   }
   if (p.src.equalsIgnoreCase(cfg.call) || p.src.equalsIgnoreCase(Radio::info().call)) return;
   if (heardOnRf(p.src)) return;
+  if (cfg.rfFwdCalls.length() && fwdListed(p.src)) {
+    fwdToRf(p);
+    return;
+  }
+  if (!cfg.txOn) return;
 
   uint8_t tag;
   int fi = -1;
@@ -240,10 +299,22 @@ void onTxResult(uint8_t tag, const String& info, Radio::TxResult r) {
                : r == Radio::TX_ERR   ? R_TX_ERR
                : r == Radio::TX_GAVEUP ? R_TX_BUSY
                                        : R_TX_NOREPLY;
+  if (tag == TX_TAG_DIGI) {                // onaltılık çerçeve -> okunur satır
+    uint8_t f[140];
+    size_t n = 0;
+    for (size_t i = 0; i + 1 < info.length() && n < sizeof f; i += 2)
+      f[n++] = (uint8_t)strtoul(info.substring(i, i + 2).c_str(), nullptr, 16);
+    char t[400];
+    String s = Afsk::toTnc2(f, n, t, sizeof t) > 0 ? String(t) : info;
+    if (r == Radio::TX_NOREPLY) s += " (telsiz cevap vermedi: yazılımı AT V0-38'den eski mi, APRS ekranında mı?)";
+    Store::log(K_TX, res, "ESP digi: " + s);
+    return;
+  }
   const char* what = tag == TAG_MSG      ? "IS→RF mesaj: "
                      : tag == TAG_POS    ? "IS→RF konum: "
                      : tag == TAG_BEACON ? "RF beacon: "
                      : tag == TX_TAG_OBJECT ? "Nesne: "
+                     : tag == TAG_FWD    ? "IS→RF liste: "
                                          : "Deneme: ";
   Store::log(K_TX, res, String(what) + info);
 }
@@ -261,6 +332,57 @@ void rfBeaconLoop() {
 }
 
 }  // namespace
+
+String fwdFilter() {
+  String f;
+  const String& l = cfg.rfFwdCalls;
+  int i = 0;
+  while (i < (int)l.length()) {
+    int j = l.indexOf(',', i);
+    if (j < 0) j = l.length();
+    String e = l.substring(i, j);
+    i = j + 1;
+    if (!e.length()) continue;
+    f += "/" + e;
+    if (e.indexOf('-') < 0) f += "/" + e + "-*";
+  }
+  return f.length() ? "b" + f : String();
+}
+
+bool fwdListNormalize(const String& in, String& out, String& err) {
+  out = "";
+  String cur;
+  int n = 0;
+  for (size_t i = 0; i <= in.length(); i++) {
+    char c = i < in.length() ? in[i] : ',';
+    if (c == ',' || c == ' ' || c == ';' || c == '\n' || c == '\r' || c == '\t') {
+      if (!cur.length()) continue;
+      cur.toUpperCase();
+      int d = cur.indexOf('-');
+      String base = d < 0 ? cur : cur.substring(0, d);
+      bool ok = base.length() >= 3 && base.length() <= 6 && cur.length() <= 9;
+      for (size_t k = 0; ok && k < base.length(); k++) ok = isalnum((unsigned char)base[k]);
+      if (ok && d >= 0) {
+        String s = cur.substring(d + 1);
+        ok = s.length() >= 1 && s.length() <= 2 && s.toInt() >= 0 && s.toInt() <= 15 && isdigit((unsigned char)s[0]);
+      }
+      if (!ok) {
+        err = "Aktarma listesinde geçersiz çağrı: " + cur;
+        return false;
+      }
+      if (++n > 10) {
+        err = "Aktarma listesine en çok 10 çağrı yazılabilir";
+        return false;
+      }
+      if (out.length()) out += ",";
+      out += cur;
+      cur = "";
+    } else {
+      cur += c;
+    }
+  }
+  return true;
+}
 
 bool txManual(const String& info, String& err) {
   if (!Radio::txValid(info)) {
@@ -300,12 +422,12 @@ uint32_t lastBeaconMs() { return tBeacon; }
 
 void begin() { Radio::onTx(onTxResult); }
 
-void handleRfLine(const String& line) {
+void handleRfLine(const String& line, uint8_t via) {
   Store::stats.rfRx++;
   Tnc2 p;
   if (!tnc2Parse(line, p)) {
     Store::stats.invalid++;
-    Store::log(K_RF, R_INVALID, line);
+    Store::log(K_RF, R_INVALID, line, via);
     return;
   }
   updateStation(p, SRC_RF);
@@ -331,7 +453,7 @@ void handleRfLine(const String& line) {
     case R_INVALID: Store::stats.invalid++; break;
     default: Store::stats.notGated++; break;
   }
-  Store::log(K_RF, r, line);
+  Store::log(K_RF, r, line, via);
 }
 
 void handleIsLine(const String& line) {

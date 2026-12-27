@@ -1,6 +1,7 @@
 #include "aprsis.h"
 #include <WiFi.h>
 #include "config.h"
+#include "igate.h"
 #include "leds.h"
 #include "store.h"
 
@@ -95,7 +96,10 @@ void loop() {
     client.setNoDelay(true);
     String login = "user " + cfg.call + " pass " + String(effectivePasscode()) +
                    " vers ASELSAN4000-iGate " IGATE_SURUM;
-    if (cfg.isFilter.length()) login += " filter " + cfg.isFilter;
+    String flt = cfg.isFilter;
+    String fwd = IGate::fwdFilter();          // RF'e aktarılacak istasyonlar uzakta da olsa gelsin
+    if (fwd.length()) flt += (flt.length() ? " " : "") + fwd;
+    if (flt.length()) login += " filter " + flt;
     client.print(login + "\r\n");
     wasConnected = true;
     isVerified = false;

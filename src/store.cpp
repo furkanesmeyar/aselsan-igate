@@ -50,7 +50,7 @@ void remove(const String& call) {
 const Station* stations() { return st; }
 int stationCount() { return MAX_STATIONS; }
 
-void log(Kind k, Result r, const String& text) {
+void log(Kind k, Result r, const String& text, uint8_t via) {
   int idx = (logHead + logN) % MAX_LOG;
   if (logN == MAX_LOG) {
     logHead = (logHead + 1) % MAX_LOG;
@@ -63,7 +63,8 @@ void log(Kind k, Result r, const String& text) {
   e.ms = millis();
   e.kind = k;
   e.res = r;
-  e.text = text.length() > 300 ? text.substring(0, 300) : text;
+  e.via = via;
+  e.text = text.length() > 640 ? text.substring(0, 640) : text;
   Serial.printf("[%lu] %s\n", (unsigned long)e.id, e.text.c_str());
 }
 
