@@ -23,6 +23,28 @@ RF 144.800 ──► ASELSAN 4021/4025 ──RS232 9600 8N1──► MAX3232 ─
 
 <sub>Görsellerdeki istasyonlar ve sayılar örnek veridir.</sub>
 
+## İçindekiler
+
+- [Malzeme](#malzeme)
+- [Bağlantı](#bağlantı)
+  - [Yazılım çözücü için ses girişi (ESP32-C3, isteğe bağlı)](#yazılım-çözücü-için-ses-girişi-esp32-c3-isteğe-bağlı)
+- [Telsizin hazırlanması](#telsizin-hazırlanması)
+- [Yazılımın yüklenmesi](#yazılımın-yüklenmesi)
+  - [Tarayıcıdan (önerilen)](#tarayıcıdan-önerilen)
+  - [PlatformIO ile (geliştirme)](#platformio-ile-geliştirme)
+- [İlk kurulum](#i̇lk-kurulum)
+- [İstasyon ekranı](#i̇stasyon-ekranı)
+- [Haritada telsiz ve iGate](#haritada-telsiz-ve-igate)
+- [iGate kuralları](#igate-kuralları)
+- [RF'e gönderme (telsiz yATOLYE AT V0-37 ve sonrası)](#rfe-gönderme-telsiz-yatolye-at-v0-37-ve-sonrası)
+- [Durum LED'leri](#durum-ledleri)
+- [Nesneler](#nesneler)
+- [Uyarı istasyonlarını RF'e aktarma](#uyarı-istasyonlarını-rfe-aktarma)
+- [Sınırlar](#sınırlar)
+- [Kaynak düzeni](#kaynak-düzeni)
+- [Telsiz yazılımı AT V0-38 (TXR)](#telsiz-yazılımı-at-v0-38-txr)
+- [Lisans ve sorumluluk](#lisans-ve-sorumluluk)
+
 ## Malzeme
 
 | Parça | Not |
